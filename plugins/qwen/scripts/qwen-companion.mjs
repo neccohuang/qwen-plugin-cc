@@ -6,13 +6,16 @@
 //   node qwen-companion.mjs <command> [args...]
 //   node qwen-companion.mjs <command> --args-stdin      (raw $ARGUMENTS on stdin;
 //        split without a shell, so user text can never be executed)
-//   node qwen-companion.mjs task --envelope-stdin       (JSON delegation envelope)
+//   node qwen-companion.mjs task --envelope-stdin       (delegation envelope, see src/cli/envelope.mjs)
 import fs from "node:fs";
 import { splitArgs, splitFlagsAndText } from "../src/cli/args.mjs";
+import { parseEnvelope } from "../src/cli/envelope.mjs";
 import { redact } from "../src/security/redact.mjs";
 import { UserError } from "../src/jobs/launcher.mjs";
 
 const HELP = `## Qwen plugin — commands
+
+- /qwen <anything>   say what you want in plain words; Claude picks the right command below
 
 Setup & diagnostics
 - /qwen:setup [<gateway-url>] [--model <id>] [--set-key]   configure gateway URL + API key (key entered in a hidden dialog, stored in Keychain)
@@ -73,9 +76,9 @@ async function main(argv) {
     rest = rest.filter((a) => a !== "--envelope-stdin");
     const raw = await readStdin();
     try {
-      envelope = JSON.parse(raw);
-    } catch {
-      throw new UserError("--envelope-stdin expects a JSON object on stdin");
+      envelope = parseEnvelope(raw);
+    } catch (err) {
+      throw new UserError(/** @type {Error} */ (err).message);
     }
     if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) throw new UserError("--envelope-stdin expects a JSON object");
   }

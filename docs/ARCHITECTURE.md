@@ -13,7 +13,7 @@ Claude Code 主 Session（Opus / Sonnet，使用者原本的登入與設定，�
   │        │  $ARGUMENTS 以 quoted heredoc 經 stdin 傳入（--args-stdin）
   │        ▼
   ├── subagent qwen:qwen-agent (agents/qwen-agent.md, 只有 Bash 工具)
-  │        │  JSON envelope 經 stdin 傳入（task --envelope-stdin）
+  │        │  envelope 經 stdin 傳入（task --envelope-stdin）
   │        ▼
   │   node scripts/qwen-companion.mjs <command>         ← 唯一進入點
   │        │
@@ -49,7 +49,7 @@ Claude Code 主 Session（Opus / Sonnet，使用者原本的登入與設定，�
 | Plugin manifest | `plugins/qwen/.claude-plugin/plugin.json` | name `qwen`，版本、授權 |
 | Slash commands | `plugins/qwen/skills/<command>/SKILL.md` | 每個 skill 對應 `/qwen:<command>`；以 quoted heredoc 把 `$ARGUMENTS` 經 stdin 交給 companion，使用者文字永不經 shell 評估 |
 | 內部 skill | `plugins/qwen/skills/qwen-delegation/SKILL.md` | `user-invocable: false`；指導主 Agent 何時、如何委派給 Qwen |
-| Subagent | `plugins/qwen/agents/qwen-agent.md` | `qwen:qwen-agent`；工具只有 Bash；把委派 envelope（JSON）轉交 `qwen-companion.mjs task --envelope-stdin` |
+| Subagent | `plugins/qwen/agents/qwen-agent.md` | `qwen:qwen-agent`；工具只有 Bash；把委派 envelope（`key: value` 欄位、空行、任務內容；也接受 JSON）轉交 `qwen-companion.mjs task --envelope-stdin` |
 | Hook | `plugins/qwen/hooks/hooks.json`、`scripts/edit-guard-hook.mjs` | PreToolUse（`Edit\|Write\|MultiEdit\|NotebookEdit`）衝突提示 |
 | Companion | `plugins/qwen/scripts/qwen-companion.mjs` | 指令分派、輸出 `redact()`、錯誤處理 |
 | `src/cli` | `args.mjs`、`render.mjs` | 無 shell 的參數切分與旗標解析；結果 / Job 呈現 |

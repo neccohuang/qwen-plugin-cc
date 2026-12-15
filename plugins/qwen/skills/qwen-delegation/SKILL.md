@@ -10,7 +10,7 @@ Qwen runs as an independent coding agent (separate process, separate model on th
 
 ## Web pages and downloads
 
-When the user asks Qwen to read, summarise or download something from a web page, use `kind: "research"` with the URLs and the user's description in `task`, and `out` for the target folder (for example `{"kind":"research","task":"下載這頁所有圖片與背景 https://…","out":"assets/images"}`). It has no access to the project, so never put project code in `task`. Qwen cannot search the web: find the URLs first if the user gave none.
+When the user asks Qwen to read, summarise or download something from a web page, use `kind: research` with the URLs and the user's description in the task text, and `out` for the target folder (for example `out: assets/images`). It has no access to the project, so never put project code in it. Qwen cannot search the web: find the URLs first if the user gave none.
 
 ## Network access for a write job
 
@@ -22,12 +22,21 @@ Preferred: the `qwen:qwen-agent` subagent (Agent tool, `subagent_type: "qwen:qwe
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/qwen-companion.mjs" task --envelope-stdin --background <<'QWEN_ENVELOPE_EOF'
-{"kind":"implement","task":"…","permission_mode":"write","worktree":true,
- "allowed_file_scope":["src/admin/**","tests/admin/**"],
- "coding_standards":"…","architecture_constraints":"…",
- "acceptance_criteria":["…"],"test_requirements":["npm test passes"]}
+kind: implement
+permission_mode: write
+worktree: true
+allowed_file_scope: src/admin/**
+allowed_file_scope: tests/admin/**
+coding_standards: …
+architecture_constraints: …
+acceptance_criteria: …
+test_requirements: npm test passes
+
+<the task, in any number of lines>
 QWEN_ENVELOPE_EOF
 ```
+
+Fields first (repeat a line for lists), then an empty line, then the task. Do not use JSON here: Claude Code stops commands that contain it.
 
 A good brief contains: task description, allowed file scope, coding standards, architecture constraints, acceptance criteria, test requirements, permission mode, and whether to use a worktree. The plugin adds the job id, project root and working directory.
 

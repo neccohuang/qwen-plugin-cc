@@ -139,7 +139,7 @@ export function parseReport(text) {
     return m ? m[1].trim() : null;
   };
   const list = (s) =>
-    s ? s.split("\n").map((l) => l.replace(/^\s*[-*]\s*/, "").trim()).filter((l) => l && !/^none\.?$/i.test(l) && !/^\(or /.test(l)) : [];
+    s ? s.split("\n").map((l) => l.replace(/^\s*[-*]\s*/, "").trim()).filter((l) => l && !/^(none|n\/a|無)\s*($|[.。,，;；(（:：—–-])/i.test(l) && !/^\(or /.test(l)) : [];
   return {
     summary: grab("SUMMARY"),
     changes: list(grab("CHANGES")),

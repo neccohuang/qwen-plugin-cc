@@ -2,6 +2,18 @@
 
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [Semantic Versioning](https://semver.org/)。
 
+## [0.3.0] - 2026-12-15
+
+### 新增
+
+- `/qwen <想做的事>`：用一般說法交代任務，由主 Agent 選擇對應功能。只有明確要求修改時才給寫入權限。
+- 委派 envelope 支援純文字格式（`key: value` 欄位、空行、任務內容）。
+
+### 修正
+
+- `qwen:qwen-agent` 與委派 skill 使用的 JSON heredoc 會被 Claude Code 的安全檢查攔下，改用純文字格式。
+- 只讀網頁的 `research` 任務不再顯示「NO FILES CHANGED」；「none（說明）」不再被當成檔案或測試。
+
 ## [0.2.0] - 2026-12-15
 
 ### 新增

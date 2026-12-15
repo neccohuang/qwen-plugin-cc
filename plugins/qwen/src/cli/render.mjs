@@ -46,7 +46,8 @@ export function renderResult(job, result, { returnMode, maxChars = 20000, diff =
   if (!["full", "summary", "local"].includes(mode)) mode = "local"; // fail closed
   const L = [];
   const icon = STATUS_ICON[job.status] ?? "";
-  const noChange = job.status !== "completed" ? ""
+  // A research job that only reads is complete without any file.
+  const noChange = job.status !== "completed" || job.permission_mode === "web" ? ""
     : result?.change_state === "none" ? " — ⚠ NO FILES CHANGED"
     : result?.change_state === "unknown" ? " — ⚠ could not verify whether files changed"
     : result?.change_state === "not-allowed" && ["implement", "fix"].includes(job.kind) ? " — ⚠ READ-ONLY, nothing changed (use --write)"

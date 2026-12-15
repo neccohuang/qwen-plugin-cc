@@ -68,7 +68,7 @@ export async function taskCommand(kind, tokens, { stdinEnvelope, ignoredFlags = 
     maxTurns: flags["max-turns"] ?? env.max_turns,
     effort,
     scope: flags.scope ?? env.allowed_file_scope,
-    base: flags.base,
+    base: flags.base ?? env.base,
     out: flags.out ?? env.out,
     allowDomains: flags["allow-domain"] ?? (env.allow_domains === undefined ? undefined : [env.allow_domains].flat()),
     resume,

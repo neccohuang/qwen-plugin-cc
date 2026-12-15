@@ -44,6 +44,7 @@
 | `/qwen:doctor` | 🧪 mock-tested | |
 | `/qwen:models`、`/qwen:model` | 🧪 mock-tested | |
 | `/qwen:research`（讀網頁、下載檔案；無搜尋） | 🧪 mock-tested，另以真實 Gateway 實測一次 | `src/web/`、`scripts/web-tools-server.mjs` |
+| `/qwen <想做的事>` 自然語言入口 | ✅ 以真實 Claude + Gateway 實測（各類一次）；無自動化測試 | `skills/qwen/SKILL.md`、`src/cli/envelope.mjs` |
 | `--allow-domain` 單一任務網域許可 | 🧪 mock-tested；按下「允許」的流程未實測 | `src/permissions/domain-approval.mjs` |
 | `/qwen:task`、`/qwen:implement`、`/qwen:fix`、`/qwen:test`、`/qwen:rescue` | 🧪 mock-tested | `src/commands/tasks.mjs`、`src/jobs/launcher.mjs` |
 | `/qwen:review`、`/qwen:adversarial-review`（強制唯讀） | 🧪 mock-tested | 唯讀 profile 只存在 Read/Glob/Grep 工具 |
@@ -52,7 +53,7 @@
 | 結構化任務結果（事實來自 git 與工具事件） | 🧪 mock-tested | `src/results/result.mjs`、`src/jobs/worker.mjs` |
 | 回傳模式 full / summary / local | ✅ done（真實） | `src/cli/render.mjs`；專案設定只能更嚴格 |
 | 遞迴防護 | ✅ done（Mock） | `QWEN_PLUGIN_DEPTH` + 隔離的 `CLAUDE_CONFIG_DIR` + `Bash(claude *)` deny |
-| 單元 / 整合測試 | ✅ done | 309 個單元測試、27 個整合測試全數通過（2026-12-15） |
+| 單元 / 整合測試 | ✅ done | 313 個單元測試、27 個整合測試全數通過（2026-12-15） |
 | 安裝及使用文件 | ✅ done | `README.md`、`docs/*.md` |
 
 ## Phase 2：背景任務及 Worktree
@@ -83,7 +84,7 @@
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| Claude 主動委派（subagent `qwen:qwen-agent` + 內部 skill `qwen-delegation`） | ⚠️ not verified（實際對話） | subagent 只有 Bash 工具，將 JSON envelope 交給 `qwen-companion.mjs task --envelope-stdin` |
+| Claude 主動委派（subagent `qwen:qwen-agent` + 內部 skill `qwen-delegation`） | ✅ 單次實測（下載任務）；多 Agent 協作未驗證 | subagent 只有 Bash 工具，將 envelope（純文字欄位）交給 `qwen-companion.mjs task --envelope-stdin` |
 | 委派 envelope（scope、acceptance、test requirements、coding standards、architecture） | ⚠️ not verified | `src/commands/tasks.mjs`；已知缺口見下方 |
 | 多模型路由（每個 Job 指定 `--model`） | ⚠️ not verified | 只支援單一 Gateway 下的多模型 ID |
 | Codex 與 Qwen 協作 | ⏳ todo | 目前僅依靠主 Agent 自行協調；無自動化流程 |

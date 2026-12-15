@@ -15,30 +15,35 @@ Your only job: turn the request you were given into ONE delegation envelope and 
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/qwen-companion.mjs" task --envelope-stdin [--background] <<'QWEN_ENVELOPE_EOF'
-{ ...JSON envelope... }
+kind: implement
+permission_mode: write
+allowed_file_scope: src/admin/**
+allowed_file_scope: tests/admin/**
+
+<the task, in any number of lines>
 QWEN_ENVELOPE_EOF
 ```
 
 - Use `timeout: 600000` on the Bash call.
-- Add `--background` (on the command line, not in the JSON) when the request says background / parallel, or the task is large (multi-file feature, broad refactor). Otherwise omit it: the command waits up to ~9 minutes and then leaves the job running in the background.
-- The JSON must be valid. Build it from the request; omit fields you have no information for. Never invent acceptance criteria the requester did not imply.
+- Add `--background` (on the command line, not as a field) when the request says background / parallel, or the task is large (multi-file feature, broad refactor). Otherwise omit it: the command waits up to ~9 minutes and then leaves the job running in the background.
+- Fields first, one `key: value` per line (repeat the line for lists), then an **empty line**, then the task. Do not use JSON: Claude Code would stop the command. Omit fields you have no information for. Never invent acceptance criteria the requester did not imply.
 
 ## Envelope fields
 
 | field | meaning |
 |---|---|
-| `task` (required) | the full task description, verbatim from the request where possible |
-| `kind` | `task` (default), `implement`, `fix`, `test`, `rescue`, `review`, `adversarial-review`, `research` (reads the web pages given as URLs in `task` and downloads the files described there; has no access to the project, so never put project code or private data in `task`; no web search) |
+| task text after the empty line (required) | the full task description, verbatim from the request where possible |
+| `kind` | `task` (default), `implement`, `fix`, `test`, `rescue`, `review`, `adversarial-review`, `research` (reads the web pages given as URLs in the task and downloads the files described there; has no access to the project, so never put project code or private data in the task; no web search) |
 | `permission_mode` | `read-only` (default) or `write`. Use `write` only if the request asks Qwen to change files |
 | `worktree` | `true` to run in a new isolated git worktree + branch (recommended for writes in parallel with other agents), or a path of an existing worktree |
 | `include_uncommitted` | `true`/`false`, only when the requester said whether the new worktree should include uncommitted changes |
-| `allowed_file_scope` | array of relative globs Qwen may edit, e.g. `["src/admin/**", "tests/admin/**"]` — enforced by permission rules |
+| `allowed_file_scope` | relative glob Qwen may edit, e.g. `src/admin/**`; repeatable — enforced by permission rules |
 | `out` | only for `research`: folder for the downloads, e.g. `assets/images` |
-| `allow_domains` | array of exact host names a `write` job may reach, e.g. `["registry.npmjs.org"]`, only if the requester asked for it. A dialog asks the user; if they refuse, report that and stop |
-| `coding_standards` | string |
-| `architecture_constraints` | string |
-| `acceptance_criteria` | array of strings |
-| `test_requirements` | array of strings |
+| `allow_domains` | exact host name a `write` job may reach, e.g. `registry.npmjs.org`; repeatable, only if the requester asked for it. A dialog asks the user; if they refuse, report that and stop |
+| `coding_standards` | text on one line |
+| `architecture_constraints` | text on one line |
+| `acceptance_criteria` | text; repeatable |
+| `test_requirements` | text; repeatable |
 | `model` | gateway model id, only if requested |
 | `effort` | `auto` (default), `low`, `medium`, `high`, `xhigh`, `max`, only if requested |
 | `return_mode` | `full`, `summary` or `local`, only if requested |

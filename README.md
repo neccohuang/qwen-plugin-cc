@@ -2,11 +2,11 @@
 
 在 Claude Code 中把開發任務委派給**你自己 AI Gateway 上的 Qwen 模型**——不用離開 Claude Code、不用切換主要模型、不用直接連 Ollama。
 
-主 Session 繼續使用 Opus / Sonnet；當你輸入 `/qwen:task`（或主 Agent 自行決定委派）時，Plugin 會啟動一個**獨立、隔離的 Coding Agent**（Claude Code headless runtime），它的所有模型請求只送往你設定的 Gateway。Qwen 可以讀取與搜尋程式碼、修改檔案、執行測試、使用 git worktree，並把**可驗證的結構化結果**交回主 Agent。
+主 Session 繼續使用 Opus / Sonnet；當你輸入 `/qwen 想做的事`（或主 Agent 自行決定委派）時，Plugin 會啟動一個**獨立、隔離的 Coding Agent**（Claude Code headless runtime），它的所有模型請求只送往你設定的 Gateway。Qwen 可以讀取與搜尋程式碼、修改檔案、執行測試、使用 git worktree，並把**可驗證的結構化結果**交回主 Agent。
 
 > 設計靈感來自 [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc)（Apache-2.0），但未複製其程式碼。
 
-> 版本 0.2.0。核心流程已於 2026-12-15 以真實 Gateway + `qwen4:35b-a3b`（macOS、Claude Code 2.1.347） 實測；Linux 與大型任務尚未驗證。詳見下方「驗證狀態」。
+> 版本 0.3.0。核心流程已於 2026-12-15 以真實 Gateway + `qwen4:35b-a3b`（macOS、Claude Code 2.1.347） 實測；Linux 與大型任務尚未驗證。詳見下方「驗證狀態」。
 
 ## 需求
 
@@ -38,6 +38,18 @@
 開發時也可以直接 `claude --plugin-dir ./plugins/qwen`（見 `docs/DEVELOPMENT.md`）。
 
 ## 指令
+
+**最簡單的用法：`/qwen` 加上想做的事。** Claude 會判斷要用哪個功能，不必記下面的指令：
+
+```text
+/qwen 幫我下載 https://example.com/ 這一頁的圖片、背景，放到 assets
+/qwen 登入失敗時沒有顯示錯誤，幫我修好
+/qwen 檢查我剛剛改的程式碼
+/qwen 這個專案在做什麼？
+/qwen 目前進度如何
+```
+
+您的話明確要求修改時才會給寫入權限，意思不清楚時會用唯讀或先問您。設定與清理請用 `/qwen:setup`、`/qwen:config`、`/qwen:jobs`。想完全自己控制時，再使用下列指令：
 
 > 旗標必須放在描述**之前**（例如 `/qwen:fix --write 修復登入錯誤`）。寫在描述中的旗標只會被視為文字，避免無意間授予寫入權限。
 
@@ -187,9 +199,9 @@
 
 | 類別 | 項目 |
 |---|---|
-| **實測**（真實 Gateway + `qwen4:35b-a3b`，macOS） | `/qwen:setup`、`/qwen:doctor` 全部探測、修 bug 並跑測試、`--scope` 寫入、唯讀 review、兩個 worktree 同時修改同一檔案、resume、取消（無殘留程序）、`local` 回傳模式、與 Codex Plugin 同時載入、`/qwen:research` 歸納網頁並下載圖片、下載整頁圖片與 CSS 背景（各一次）。皆為小型測試專案 |
+| **實測**（真實 Gateway + `qwen4:35b-a3b`，macOS） | `/qwen:setup`、`/qwen:doctor` 全部探測、修 bug 並跑測試、`--scope` 寫入、唯讀 review、兩個 worktree 同時修改同一檔案、resume、取消（無殘留程序）、`local` 回傳模式、與 Codex Plugin 同時載入、`/qwen:research` 歸納網頁並下載圖片、下載整頁圖片與 CSS 背景、`/qwen` 自然語言分派（修 bug、審查、提問、讀網頁、查進度）、透過 `qwen:qwen-agent` 委派（各一次）。皆為小型測試專案 |
 | **Mock 測試**（真實 Claude Code 2.1.347 + 本機 Mock Gateway） | Runtime 隔離、檔案範圍與受保護路徑（含測試程式碼的越界寫入）、sandbox 網路封鎖、`--allow-domain` 在 sandbox 中安裝 npm 套件、Agent 的 Bash 看不到 Token、錯誤 Key / Gateway 斷線 / SSE 中斷（無 fallback）、max turns、併發佇列、slash command 參數展開、Plugin 安裝與移除（隔離的設定目錄） |
-| **未驗證** | 在許可視窗按下「允許」後的完整流程、Linux（secret-tool、sandbox）、大型專案與長時間任務、實際重開機後的恢復、由 `qwen:qwen-agent` 主動委派的實際對話、`--worktree-path` 的端到端流程 |
+| **未驗證** | 在許可視窗按下「允許」後的完整流程、Linux（secret-tool、sandbox）、大型專案與長時間任務、實際重開機後的恢復、`--worktree-path` 的端到端流程、拆分給多個 Agent 的大型協作 |
 | **尚未實作** | OpenCode runtime provider、任務依賴關係、自動審查流程 |
 
 完整的驗收矩陣見 `PLAN.md`。

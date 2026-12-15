@@ -435,6 +435,7 @@ test("page", async () => { for (let i = 0; i < 50 && !fs.existsSync("port.txt");
       const strict = new Env(gw, { HOME: tmp("qwen-e2e-userhome-") });
       const s = await strict.json(["research", "red bell only"], { cwd: repo.dir });
       assert.deepEqual(s.downloads.files, []);
+      assert.match((await strict.run(["result", s.job_id], { cwd: repo.dir })).out, /— ✅ completed$/m);
       assert.match(s.downloads.failed[0].error, /not a public internet address/);
       assert.ok(s.warnings.some((w) => /nothing was downloaded/.test(w)));
     } finally {
