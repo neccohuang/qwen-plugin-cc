@@ -10,7 +10,7 @@ import { assertTlsVerificationEnabled } from "../gateway/client.mjs";
 import { getProvider } from "../runtime/index.mjs";
 import { runtimeConfigDir } from "../runtime/providers/claude-code.mjs";
 import { buildProfile } from "../permissions/profiles.mjs";
-import { systemGuard } from "../prompts/builder.mjs";
+import { systemGuard, parseReport } from "../prompts/builder.mjs";
 import { buildResult, scopeViolations } from "../results/result.mjs";
 import { snapshot, changedBetween, diffAgainst, diffStat, git, statusEntries, repoRoot, headOrEmptyTree } from "../git/git.mjs";
 import { commitJobChanges, mergeAdvice } from "../worktree/worktree.mjs";
@@ -20,6 +20,7 @@ import { SOURCES_FILE } from "../web/download.mjs";
 import { qwenHome } from "../utils/fs.mjs";
 import { snapshotDir, changedFiles } from "../utils/dir-snapshot.mjs";
 import { processIdentity } from "./process.mjs";
+import { READ_ONLY_KINDS } from "./launcher.mjs";
 import { readJob, updateJob, appendEvent, writeJobFile, readJobFile, tryAcquireSlot, nowIso, TERMINAL, pruneHistory } from "./store.mjs";
 
 export async function runWorker(jobId) {
@@ -88,7 +89,7 @@ export async function runWorker(jobId) {
       workDir,
       profile,
       prompt: readJobFile(jobId, "prompt.md") ?? job.task,
-      appendSystemPrompt: systemGuard({ mode: job.permission_mode, scope: job.scope, workDir, allowedCommands: profile.bashCommands ?? [], localServer: !!profile.localServer, domains, download: job.kind === "download", login: job.web_login?.site }),
+      appendSystemPrompt: systemGuard({ mode: job.permission_mode, scope: job.scope, workDir, allowedCommands: profile.bashCommands ?? [], localServer: !!profile.localServer, domains, download: job.kind === "download", login: job.web_login?.site, canAsk: !READ_ONLY_KINDS.has(job.kind) }),
       effort: job.effort,
       maxTurns: job.max_turns,
       timeoutMs: job.timeout_seconds * 1000,
@@ -182,7 +183,10 @@ export async function runWorker(jobId) {
     if (violations.length) failure = `files outside the allowed scope (or protected configuration) were changed: ${violations.join(", ")}`;
   }
 
-  if (job.permission_mode === "write" && !failure && verifiable && !filesChanged.length) {
+  // Reviews end with a verdict; everything else may stop with a question.
+  const asks = !failure && !READ_ONLY_KINDS.has(job.kind) && !!parseReport(outcome?.finalText).help;
+
+  if (job.permission_mode === "write" && !failure && !asks && verifiable && !filesChanged.length) {
     warnings.push("the job had write access but changed no files; check that this is what you expected");
   }
 
@@ -190,6 +194,7 @@ export async function runWorker(jobId) {
   if (outcome?.terminated === "cancelled" || cancelRequested) status = "cancelled";
   else if (outcome?.terminated === "timeout") status = "timed_out";
   else if (failure) status = "failed";
+  else if (asks) status = "needs_help";
 
   if (job.worktree && job.permission_mode === "write" && filesChanged.length) {
     if (job.worktree_owned && verifiable && config.worktree.autoCommit && status === "completed") {

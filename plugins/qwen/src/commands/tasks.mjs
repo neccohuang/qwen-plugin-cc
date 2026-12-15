@@ -98,6 +98,20 @@ export async function taskCommand(kind, tokens, { stdinEnvelope, ignoredFlags = 
   return waitAndRender(job.job_id, { waitSeconds: flags["wait-seconds"] ?? Math.max(30, DEFAULT_WAIT_SECONDS - Math.round((Date.now() - started) / 1000)), json: flags.json });
 }
 
+/** Answer the question a job stopped with. Takes no options that change what the job may do. */
+export async function answerCommand(tokens) {
+  const { flags, positional, errors } = parseFlags(tokens, { "job-id": { type: "string" }, background: { type: "boolean" }, "wait-seconds": { type: "number" }, json: { type: "boolean" } });
+  if (errors.length) throw new UserError(errors.join("; "));
+  if (!flags["job-id"]) throw new UserError("answer needs --job-id <id>");
+  const task = positional.join(" ").trim();
+  if (!task) throw new UserError("the answer is empty");
+  const started = Date.now();
+  const job = await prepareJob({ kind: "task", task, cwd: process.cwd(), resume: flags["job-id"], answer: true, parentSessionId: process.env.CLAUDE_CODE_SESSION_ID ?? null });
+  spawnWorker(job.job_id);
+  if (flags.background) return flags.json ? JSON.stringify({ job_id: job.job_id, status: "queued", background: true }, null, 2) : `Answered. The job continues in the background as **${job.job_id}**.`;
+  return waitAndRender(job.job_id, { waitSeconds: flags["wait-seconds"] ?? Math.max(30, DEFAULT_WAIT_SECONDS - Math.round((Date.now() - started) / 1000)), json: flags.json });
+}
+
 export async function waitAndRender(jobId, { waitSeconds = DEFAULT_WAIT_SECONDS, json = false, returnMode } = {}) {
   const deadline = Date.now() + waitSeconds * 1000;
   let job = readJob(jobId);

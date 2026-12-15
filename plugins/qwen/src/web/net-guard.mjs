@@ -27,6 +27,9 @@ export function isPublicAddress(ip) {
 
 /** @typedef {(ip: string) => boolean} AddressCheck */
 
+/** Files that are only reachable by mistake. A stuck model may try to find them. */
+const PRIVATE_PATH = /\/\.(env([.\-_][^/]*)?|git|svn|hg|ssh|aws|npmrc|netrc|htpasswd|htaccess)(\/|$)/i;
+
 /**
  * Parse and check a URL. Host names are checked again at connect time.
  * @param {string} raw @param {AddressCheck} [allowed]
@@ -42,7 +45,16 @@ export function checkWebUrl(raw, allowed = isPublicAddress) {
   if (u.username || u.password) throw new Error("URLs with credentials are not allowed");
   const host = u.hostname.replace(/^\[|\]$/g, "");
   if (net.isIP(host) && !allowed(host)) throw new Error(`blocked: ${host} is not a public internet address`);
+  if (PRIVATE_PATH.test(safeDecode(u.pathname))) throw new Error("blocked: this looks like a private file of the server (configuration, keys or version control), which is never opened");
   return u;
+}
+
+function safeDecode(/** @type {string} */ s) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 /**

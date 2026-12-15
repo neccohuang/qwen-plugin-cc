@@ -6,7 +6,7 @@
 
 > 設計靈感來自 [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc)（Apache-2.0），但未複製其程式碼。
 
-> 版本 0.4.0。核心流程已於 2026-12-15 以真實 Gateway + `qwen4:35b-a3b`（macOS、Claude Code 2.1.347） 實測；Linux 與大型任務尚未驗證。詳見下方「驗證狀態」。
+> 版本 0.5.0。核心流程已於 2026-12-15 以真實 Gateway + `qwen4:35b-a3b`（macOS、Claude Code 2.1.347） 實測；Linux 與大型任務尚未驗證。詳見下方「驗證狀態」。
 
 ## 需求
 
@@ -73,7 +73,7 @@
 | `/qwen:status [job-id] [--all] [--wait]` | 查詢任務狀態與最近事件 |
 | `/qwen:result [job-id] [--full] [--json]` | 取得任務結果 |
 | `/qwen:cancel [job-id]` | 取消任務（終止整個程序樹） |
-| `/qwen:resume [--job-id <id>] <後續指示>` | 延續先前任務的 Agent session |
+| `/qwen:resume [--job-id <id>] <後續指示>` | 延續先前任務的 Agent session，也用來回覆 Qwen 問您的問題 |
 | `/qwen:jobs [--all] [--cleanup <job-id> [--delete-branch] [--discard-ignored]]` | 列出目前及歷史任務；清理乾淨的 worktree（含 git-ignored 檔案時會拒絕，除非加 `--discard-ignored`） |
 | `/qwen:help` | 使用說明 |
 
@@ -175,6 +175,13 @@
 - 同一個 session、同一個網站只需登入一次。session 結束時刪除登入資料；直接關閉視窗，或說「`/qwen 清除網頁登入`」，也會立即刪除。萬一沒有正常結束，最長保留 12 小時。
 - 讀到的內容會整理成回答，**送回主 Claude 的對話**。敏感內容請加 `--return-mode local`。
 - 不會繞過防機器人驗證；部分登入服務可能拒絕這種視窗。請確認網站條款允許下載。
+
+**Qwen 卡住時**：它會停下來提問，狀態顯示 `needs_help`，已完成的部分會保留。
+
+- 技術問題由 Claude 回答，Qwen 接著做，您會看到一行說明。
+- 需要權限，或需要您選擇時，Claude 會問您。Claude 的回答不能增加 Qwen 的權限，這由程式強制。
+- 連續回答 2 次仍卡住時，會停下來向您報告。
+- 問題與回答會出現在主 Claude 的對話中。`--return-mode local` 的任務不會顯示問題內容，只通知您查看本機檔案。
 
 **單一任務的網域許可**：寫入任務預設不能連網。加上 `--allow-domain registry.npmjs.org` 時，Plugin 會跳出 macOS 視窗，列出網站、資料夾與風險；按下同意才會開始，而且只對這個任務有效，續接時要重新詢問。未回應視為不同意，模型或 Claude Code 的自動模式都無法代替您回答。允許 `registry.npmjs.org` 時也會開放 `npm install --ignore-scripts`（不執行套件的安裝程式）。若任務因為連不上某個網站而受阻，結果會列出網站名稱。Linux 或沒有桌面的環境無法顯示視窗，會拒絕執行。請注意：同意後，Qwen 執行的程式有可能把專案內容傳到該網站。
 

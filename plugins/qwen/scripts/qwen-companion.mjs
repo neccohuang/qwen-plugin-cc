@@ -69,7 +69,8 @@ async function main(argv) {
   if (rest.includes("--args-stdin")) {
     rest = rest.filter((a) => a !== "--args-stdin");
     const raw = (await readStdin()).trim();
-    if (TEXT_COMMANDS.has(command)) {
+    if (command === "answer") rest = [...rest, "--", raw]; // all text, no flags
+    else if (TEXT_COMMANDS.has(command)) {
       const { TASK_FLAGS } = await import("../src/commands/tasks.mjs");
       const s = splitFlagsAndText(raw, TASK_FLAGS);
       rest = [...rest, ...s.flagTokens, "--", s.text];
@@ -112,6 +113,8 @@ async function main(argv) {
     case "download":
     case "resume":
       return (await import("../src/commands/tasks.mjs")).taskCommand(envelope?.kind && command === "task" ? envelope.kind : command, rest, { stdinEnvelope: envelope, ignoredFlags });
+    case "answer":
+      return (await import("../src/commands/tasks.mjs")).answerCommand(rest);
     case "status":
       return (await import("../src/commands/jobs.mjs")).statusCommand(rest);
     case "result":

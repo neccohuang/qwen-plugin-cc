@@ -21,6 +21,9 @@ export function scopeViolations(filesChanged, scope, scopePrefix = "") {
   });
 }
 
+/** Automatic answers in a row before the user has to step in. */
+export const MAX_ANSWERS = 2;
+
 /** Task kinds whose purpose is to change files. */
 const CHANGE_KINDS = new Set(["implement", "fix"]);
 
@@ -69,6 +72,7 @@ export function buildResult({ job, outcome, failure, filesChanged, diffStat, git
     model: job.model,
     permission_mode: job.permission_mode,
     summary: report.summary ?? firstLines(outcome?.finalText, 3) ?? (failure ? `failed: ${failure}` : ""),
+    ...(job.status === "needs_help" ? { help: { ...report.help, answers_given: job.help_round ?? 0, answers_allowed: MAX_ANSWERS } } : {}),
     verdict: report.verdict,
     findings: report.findings,
     error: failure ?? null,

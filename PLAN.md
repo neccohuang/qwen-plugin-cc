@@ -46,6 +46,7 @@
 | `/qwen:research`（讀網頁）、`/qwen:download`（下載）；無搜尋 | 🧪 mock-tested，另以真實 Gateway 各實測一次（拆分前） | `src/web/`、`scripts/web-tools-server.mjs` |
 | 大量下載（`process_file`、`list_file`） | ✅ 真實 Qwen + 仿 Cocos 本機網站：208/208；真實遊戲未驗證 | `src/web/tools.mjs` |
 | `--login` 獨立 Chrome 視窗 | 🧪 以真實 Chrome + 本機網站測試；真實會員網站未驗證 | `src/web/login-browser.mjs`、`src/web/chrome.mjs` |
+| Qwen 提問與回答（`needs_help`、`answer`） | ✅ Mock；真實 Qwen 網頁任務 1 次成功（程式任務與真實 Claude 自動回答未驗證） | `src/prompts/builder.mjs`、`src/jobs/launcher.mjs`、`src/web/progress.mjs` |
 | `/qwen <想做的事>` 自然語言入口 | ✅ 以真實 Claude + Gateway 實測（各類一次）；無自動化測試 | `skills/qwen/SKILL.md`、`src/cli/envelope.mjs` |
 | `--allow-domain` 單一任務網域許可 | 🧪 mock-tested；按下「允許」的流程未實測 | `src/permissions/domain-approval.mjs` |
 | `/qwen:task`、`/qwen:implement`、`/qwen:fix`、`/qwen:test`、`/qwen:rescue` | 🧪 mock-tested | `src/commands/tasks.mjs`、`src/jobs/launcher.mjs` |
@@ -55,7 +56,7 @@
 | 結構化任務結果（事實來自 git 與工具事件） | 🧪 mock-tested | `src/results/result.mjs`、`src/jobs/worker.mjs` |
 | 回傳模式 full / summary / local | ✅ done（真實） | `src/cli/render.mjs`；專案設定只能更嚴格 |
 | 遞迴防護 | ✅ done（Mock） | `QWEN_PLUGIN_DEPTH` + 隔離的 `CLAUDE_CONFIG_DIR` + `Bash(claude *)` deny |
-| 單元 / 整合測試 | ✅ done | 314 個單元測試、36 個整合測試全數通過（2026-12-15） |
+| 單元 / 整合測試 | ✅ done | 318 個單元測試、38 個整合測試全數通過（2026-12-15） |
 | 安裝及使用文件 | ✅ done | `README.md`、`docs/*.md` |
 
 ## Phase 2：背景任務及 Worktree

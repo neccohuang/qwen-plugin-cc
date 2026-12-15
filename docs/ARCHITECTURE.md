@@ -98,11 +98,12 @@ Claude Code 主 Session（Opus / Sonnet，使用者原本的登入與設定，�
                           ▼                              ├─► failed      （runtime / gateway / isolation 錯誤）
                        cancelled ◄───────── cancel ──────┤
                                                          ├─► timed_out   （超過 timeout_seconds）
+                                                         ├─► needs_help  （Qwen 提問；answer / resume 以新 Job 延續）
                                                          └─► cancelled
    queued / running 且 worker 程序已不存在（crash、重開機、kill -9）──reconcile()──► interrupted
 ```
 
-- `TERMINAL = completed | failed | cancelled | timed_out | interrupted`；`ACTIVE = queued | running`。
+- `TERMINAL = completed | failed | cancelled | timed_out | interrupted | needs_help`；`ACTIVE = queued | running`。
 - `reconcile()` 在幾乎每個指令執行前呼叫。新建立但 worker 尚未登記的 Job 有 15 秒寬限期。
 - 串流：`createResponseTracker` 讀取逐字串流，每 10 秒寫入一筆 `progress`，每次回應結束寫入一筆 `model_response`（字數、token、`stop_reason`、秒數）。**思考內容與未完成的工具參數不會寫入**。沒有 `stop_reason` 的回應視為被 Gateway 中斷並產生警告。
 - 最終訊息為空白時 Job 為 `failed`。自行終止的 Job 沒有 `result` 事件，改用串流期間累計的回合數、權限拒絕與最後一段可見文字；被中斷的測試標為 `interrupted`。
@@ -113,7 +114,7 @@ Claude Code 主 Session（Opus / Sonnet，使用者原本的登入與設定，�
 - 取消：`terminateVerified` 先擷取所有子孫程序，再對 worker 的 process group 與每個子孫送 SIGTERM，8 秒後對仍存活的程序送 SIGKILL；每次送訊號前都重新驗證身分。Worker 收到 SIGTERM 時中止 Runtime（SIGTERM → 5 秒後 SIGKILL）。
 - Max turns：`--max-turns` 傳給 CLI，另外 Plugin 以不重複的 `message.id` 計算主 Agent 的回合數（一次回應會拆成多則 `assistant` 訊息），超過 `maxTurns + 2` 時強制終止。
 
-Job record（`job.json`）欄位：`job_id`、`kind`、`project_id`、`project_root`、`parent_session_id`、`agent_session_id`、`resume_of`、`resume_session`、`model`、`task`（截斷至 4000 字元）、`working_directory`、`checkout_root`、`worktree`、`worktree_owned`、`branch`、`base_commit`、`included_uncommitted`、`permission_mode`、`scope`、`runtime`、`timeout_seconds`、`max_turns`、`return_mode`、`warnings`、`status`、`created_at`、`started_at`、`finished_at`、`updated_at`、`exit_code`、`error`、`worker`、`result`（摘要）。
+Job record（`job.json`）欄位：`job_id`、`kind`、`project_id`、`project_root`、`parent_session_id`、`agent_session_id`、`resume_of`、`resume_session`、`help_round`、`model`、`task`（截斷至 4000 字元）、`working_directory`、`checkout_root`、`worktree`、`worktree_owned`、`branch`、`base_commit`、`included_uncommitted`、`permission_mode`、`scope`、`runtime`、`timeout_seconds`、`max_turns`、`return_mode`、`warnings`、`status`、`created_at`、`started_at`、`finished_at`、`updated_at`、`exit_code`、`error`、`worker`、`result`（摘要）。
 
 ## 5. 儲存配置
 

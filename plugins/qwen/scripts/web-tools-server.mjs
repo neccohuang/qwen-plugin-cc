@@ -4,6 +4,7 @@
 //   node web-tools-server.mjs <job-folder> <tool,tool> [<login-window-folder>]
 import { createWebTools } from "../src/web/tools.mjs";
 import { serve } from "../src/web/mcp-server.mjs";
+import { withProgressLimit } from "../src/web/progress.mjs";
 
 const [dir, tools, login] = process.argv.slice(2);
 const { close, ...impl } = createWebTools({
@@ -13,5 +14,5 @@ const { close, ...impl } = createWebTools({
   allowed: process.env.QWEN_WEB_TEST_ALLOW_LOOPBACK === "1" ? () => true : undefined,
 });
 const stop = () => close().finally(() => process.exit(0));
-serve(impl, { tools: tools.split(",") }).on("close", stop);
+serve(withProgressLimit(impl), { tools: tools.split(",") }).on("close", stop);
 for (const s of /** @type {const} */ (["SIGTERM", "SIGINT", "SIGHUP"])) process.on(s, stop);

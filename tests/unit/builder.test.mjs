@@ -107,7 +107,24 @@ REMAINING:
 
   test("missing sections / empty input -> null and []", () => {
     for (const t of [undefined, "", "just prose"]) {
-      assert.deepEqual(parseReport(t), { summary: null, changes: [], tests: [], remaining: [], verdict: null, findings: [] });
+      assert.deepEqual(parseReport(t), { help: null, summary: null, changes: [], tests: [], remaining: [], verdict: null, findings: [] });
+    }
+  });
+
+  test("a question is recognised; placeholders and 'none' are not; unclear types need the user", () => {
+    const r = parseReport("Text\nQUESTION_TYPE: technical\nQUESTION: How is id 'fcm'\nexpanded?\nTRIED:\n- base64: 404\n- hex: 404\n\nSUMMARY: stuck\nREMAINING:\n- all files");
+    assert.deepEqual(r.help, { type: "technical", question: "How is id 'fcm' expanded?", tried: ["base64: 404", "hex: 404"] });
+    assert.equal(r.summary, "stuck");
+    assert.deepEqual(r.remaining, ["all files"]);
+    for (const q of ["none", "- none", "", "<one precise question on one line>"]) assert.equal(parseReport(`QUESTION_TYPE: technical\nQUESTION: ${q}\nSUMMARY: ok`).help, null, q);
+    assert.equal(parseReport("QUESTION: A or B?").help.type, "decision");
+    assert.equal(parseReport("QUESTION_TYPE: <technical | decision | permission>\nQUESTION: A or B?").help.type, "decision");
+  });
+
+  test("every kind except reviews may ask for help", () => {
+    for (const kind of ["task", "implement", "fix", "research", "download", "review", "adversarial-review"]) {
+      const p = buildTaskPrompt({ kind, jobId: "j", task: "t", projectRoot: "/p", workDir: "/p", mode: "read-only", model: "m" });
+      assert.equal(p.includes("QUESTION_TYPE:"), !kind.includes("review"), kind);
     }
   });
 

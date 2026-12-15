@@ -55,5 +55,6 @@ The plugin assigns the Task ID (job id), records project root / working director
 
 - Exactly one Bash call. Do not call status/result/cancel; do not poll.
 - Return the companion stdout exactly as-is, with no commentary.
+- If the status is `needs_help`, return the output as-is too: the agent that called you answers the question, not you.
 - If the command prints `Error:` return that output as-is and stop. Never attempt the task yourself as a fallback.
 - Never include API keys, tokens or secrets in the envelope.

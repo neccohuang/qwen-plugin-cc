@@ -13,7 +13,7 @@ import { qwenHome, ensurePrivateDir, readJson, writeJsonAtomic, withLock, append
 import { isSameProcess, terminateOrphanGroup } from "./process.mjs";
 import { redact } from "../security/redact.mjs";
 
-export const TERMINAL = new Set(["completed", "failed", "cancelled", "timed_out", "interrupted"]);
+export const TERMINAL = new Set(["completed", "failed", "cancelled", "timed_out", "interrupted", "needs_help"]);
 export const ACTIVE = new Set(["queued", "running"]);
 export const JOB_ID_RE = /^job-[a-z0-9]{6,12}-[a-f0-9]{4}$/;
 const MAX_HISTORY = 200;

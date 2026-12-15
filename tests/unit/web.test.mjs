@@ -6,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { isPublicAddress, checkWebUrl, guardedLookup } from "../../plugins/qwen/src/web/net-guard.mjs";
+import { withProgressLimit } from "../../plugins/qwen/src/web/progress.mjs";
+import { checkWebUrl as checkUrl } from "../../plugins/qwen/src/web/net-guard.mjs";
 import { cocosUuid } from "../../plugins/qwen/src/web/chrome.mjs";
 import { httpGet } from "../../plugins/qwen/src/web/fetch.mjs";
 import { readHtml } from "../../plugins/qwen/src/web/html.mjs";
@@ -178,4 +180,33 @@ test("cocosUuid expands shortened asset ids", () => {
   assert.equal(cocosUuid("fcmR3XADNLgJ1ByKhqcC5Z"), "fc991dd7-0033-4b80-9d41-c8a86a702e59");
   assert.equal(cocosUuid("fc991vXADNLgJ1ByKhqcC5Z@6c48a").endsWith("@6c48a"), true);
   assert.equal(cocosUuid("fc991dd7-0033-4b80-9d41-c8a86a702e59"), "fc991dd7-0033-4b80-9d41-c8a86a702e59");
+});
+
+test("private server files are never opened", () => {
+  for (const p of [".env", ".env.local", "a/.git/config", "%2eenv", ".aws/credentials", ".htpasswd"]) assert.throws(() => checkUrl(`https://example.com/${p}`), /private file/, p);
+  for (const p of [".well-known/x", "env", "a.env.png", ".netlify/images?url=x", "x/.gitignore", "?u=/.env"]) assert.ok(checkUrl(`https://example.com/${p}`), p);
+});
+
+test("guessing without progress is reminded, then stopped; real work is not", async () => {
+  let works = false;
+  const t = withProgressLimit({
+    fetch_page: async ({ url }) => { if (!works) throw new Error("HTTP 404"); return `page ${url}`; },
+    download: async () => (works ? "Total: 10 saved, 1 failed." : "List: 3 entries. This call: 0 saved, 3 failed."),
+    process_file: async () => "x",
+  });
+  for (let i = 0; i < 40; i++) assert.equal(await t.process_file({}), "x", "scripts alone are never limited");
+  works = true;
+  await t.download({});
+  works = false;
+  for (let i = 0; i < 3; i++) await assert.rejects(t.fetch_page({ url: `u${i}` }), /^Error: HTTP 404$/);
+  for (let i = 0; i < 4; i++) assert.equal(await t.process_file({}), "x");
+  assert.match(await t.process_file({}), /Stop guessing/);
+  works = true;
+  await t.fetch_page({ url: "new" });
+  assert.equal(await t.process_file({}), "x", "progress resets the count");
+  works = false;
+  for (let i = 0; i < 14; i++) await t.download({}).catch(() => {});
+  works = true;
+  await assert.rejects(t.process_file({}), /switched off/);
+  await assert.rejects(t.download({}), /switched off/);
 });

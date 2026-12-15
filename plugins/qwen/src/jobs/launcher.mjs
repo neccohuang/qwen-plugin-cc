@@ -17,8 +17,9 @@ import { researchDir, resolveOutDir, defaultOutDir } from "../web/deliver.mjs";
 import { askForDomains, checkDomains } from "../permissions/domain-approval.mjs";
 import { confirmLogin, loginSupported, onSite, openLogin, siteOf } from "../web/login-browser.mjs";
 import { validateScope } from "../permissions/profiles.mjs";
-import { buildTaskPrompt } from "../prompts/builder.mjs";
-import { createJob, newJobId, writeJobFile, listJobs, ACTIVE, resolveJobRef, reconcile, jobDir, withStoreLock } from "./store.mjs";
+import { buildAnswerPrompt, buildTaskPrompt } from "../prompts/builder.mjs";
+import { MAX_ANSWERS } from "../results/result.mjs";
+import { createJob, newJobId, readJobFile, writeJobFile, listJobs, ACTIVE, resolveJobRef, reconcile, jobDir, withStoreLock } from "./store.mjs";
 
 export const READ_ONLY_KINDS = new Set(["review", "adversarial-review"]);
 export const KINDS = new Set(["task", "implement", "fix", "rescue", "test", "review", "adversarial-review", "research", "download"]);
@@ -52,7 +53,7 @@ export function effortFor(kind, effort) {
  *  timeoutSeconds?: number, maxTurns?: number, effort?: string, scope?: string[], base?: string,
  *  out?: string, login?: string, allowDomains?: string[], resume?: string, returnMode?: string,
  *  codingStandards?: string, architectureConstraints?: string, acceptanceCriteria?: string[]|string, testRequirements?: string[]|string,
- *  parentSessionId?: string|null, extraWarnings?: string[],
+ *  answer?: boolean, parentSessionId?: string|null, extraWarnings?: string[],
  * }} req
  */
 export async function prepareJob(req, { ask = askForDomains, confirm = confirmLogin } = {}) {
@@ -73,6 +74,28 @@ export async function prepareJob(req, { ask = askForDomains, confirm = confirmLo
     });
     if (!prev.agent_session_id) throw new UserError(`job ${prev.job_id} has no agent session to resume`);
     if (prev.working_directory && !fs.existsSync(prev.working_directory)) throw new UserError(`working directory of ${prev.job_id} no longer exists: ${prev.working_directory}`);
+  }
+
+  // ---- answer to a question --------------------------------------------------
+  // Given by the orchestrator on its own, so it can never widen what the job may
+  // do: everything is taken over from the job that asked.
+  let question = "";
+  if (req.answer) {
+    if (!prev) throw new UserError("answer needs --job-id");
+    if (prev.status !== "needs_help") throw new UserError(`job ${prev.job_id} has no open question (status: ${prev.status})`);
+    const { help, files_changed: changed } = JSON.parse(readJobFile(prev.job_id, "result.json") ?? "{}");
+    if (!help) throw new UserError(`the question of job ${prev.job_id} could not be read`);
+    if (help.type === "permission") throw new UserError(`job ${prev.job_id} asks for a permission. Only the user can give it: ask them, then use resume`);
+    if (prev.return_mode === "local") throw new UserError(`job ${prev.job_id} keeps its content on this computer; only the user can answer it, with /qwen:resume`);
+    if ((prev.help_round ?? 0) >= MAX_ANSWERS) throw new UserError(`job ${prev.job_id} already got ${MAX_ANSWERS} answers and is still stuck. Report this to the user instead of answering again`);
+    question = help.question;
+    if (changed?.length) warnings.push(`files from before the question are listed in ${prev.job_id}`);
+    req = {
+      task: req.task, cwd: req.cwd, resume: req.resume, answer: true, parentSessionId: req.parentSessionId,
+      kind: prev.kind, effort: prev.effort, timeoutSeconds: prev.timeout_seconds, maxTurns: prev.max_turns,
+      // Consent to a domain covers one job: this asks the user again.
+      allowDomains: prev.allowed_domains,
+    };
   }
 
   // ---- permission mode ----------------------------------------------------
@@ -107,7 +130,7 @@ export async function prepareJob(req, { ask = askForDomains, confirm = confirmLo
       throw new UserError(/** @type {Error} */ (err).message);
     }
   }
-  if (prev && mode === "write" && !req.write) warnings.push(`continues with the write access given to ${prev.job_id}; use --read-only to only ask questions`);
+  if (prev && mode === "write" && !req.write && !req.answer) warnings.push(`continues with the write access given to ${prev.job_id}; use --read-only to only ask questions`);
 
   // ---- gateway / runtime / credentials preflight ---------------------------
   if (!config.gateway.baseUrl) throw new UserError("the gateway is not configured. Run /qwen:setup first.");
@@ -238,11 +261,12 @@ export async function prepareJob(req, { ask = askForDomains, confirm = confirmLo
     gitContext,
   };
   if (!envelope.task.trim()) throw new UserError("missing task description");
-  const prompt = prev ? `# Follow-up for job ${prev.job_id} (resumed as ${jobId})\n\n${envelope.task}\n\nEnd with the same final report format as before.` : buildTaskPrompt(envelope);
+  const prompt = req.answer ? buildAnswerPrompt({ prevId: prev.job_id, jobId, question, answer: envelope.task }) : prev ? `# Follow-up for job ${prev.job_id} (resumed as ${jobId})\n\n${envelope.task}\n\nEnd with the same final report format as before.` : buildTaskPrompt(envelope);
 
   // Check and reservation happen under one lock, so two launchers cannot both pass.
   const job = await withStoreLock(() => {
     assertNoClash();
+    if (req.answer && listJobs().some((j) => j.resume_of === prev.job_id)) throw new UserError(`job ${prev.job_id} was already continued`);
     return createJob({
     job_id: jobId,
     kind: req.kind,
@@ -252,6 +276,7 @@ export async function prepareJob(req, { ask = askForDomains, confirm = confirmLo
     agent_session_id: prev?.agent_session_id ?? randomUUID(),
     resume_of: prev?.job_id ?? null,
     resume_session: !!prev,
+    help_round: req.answer ? (prev.help_round ?? 0) + 1 : 0, // a resume by the user starts over
     model,
     task: envelope.task.slice(0, 4000),
     working_directory: workDir,
@@ -271,7 +296,7 @@ export async function prepareJob(req, { ask = askForDomains, confirm = confirmLo
     max_turns: req.maxTurns ?? config.runtime.maxTurns,
     effort: effortFor(req.kind, req.effort ?? config.runtime.effort),
     // A research answer is the result itself; a one-line summary would lose it.
-    return_mode: req.returnMode ?? (web && config.results.returnMode === "summary" ? "full" : config.results.returnMode),
+    return_mode: req.returnMode ?? prev?.return_mode ?? (web && config.results.returnMode === "summary" ? "full" : config.results.returnMode),
     warnings,
     });
   });
