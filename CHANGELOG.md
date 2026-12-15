@@ -1,0 +1,58 @@
+# Changelog
+
+格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [Semantic Versioning](https://semver.org/)。
+
+## [0.1.0] - 未發佈（Unreleased）
+
+首個版本。核心流程已於 2026-12-15 以真實 Gateway + `qwen4:35b-a3b`（macOS、Claude Code 2.1.347） 實測；未驗證項目見 `README.md`。
+
+### 新增
+
+- Marketplace `qwen-plugin-cc` 與 Plugin `qwen`（`plugins/qwen/`），零 runtime dependencies，Node.js >= 20.3。
+- 指令：`/qwen:setup`、`doctor`、`models`、`model`、`config`、`task`、`implement`、`fix`、`test`、`rescue`、`review`、`adversarial-review`、`status`、`result`、`cancel`、`resume`、`jobs`、`help`。使用者參數經 quoted heredoc 由 stdin 傳入，不經 shell 評估。
+- Claude Code headless runtime provider：allow-list 環境變數、隔離的 `CLAUDE_CONFIG_DIR`、`--restricted`、`--setting-sources ""`、`--strict-mcp-config`、`--disable-slash-commands`、`--permission-prompts none`、`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`、sandbox、init 事件的模型與工具檢查。
+- 權限 profile：read-only（只有 Read/Glob/Grep）與 write（Bash allow/deny 清單、`--scope` 路徑規則、受保護路徑）。
+- Gateway 設定：強制 HTTPS（loopback http 需明確開啟）、拒絕停用 TLS 驗證、不跟隨 redirect；Bearer 或 `x-api-key` 認證。
+- API Key 儲存：macOS Keychain、Linux libsecret（`secret-tool`）、`QWEN_GATEWAY_API_KEY`；以原生隱藏對話框或隱藏 TTY 輸入。
+- Gateway 相容性探測：authentication、non-streaming、SSE、tool calling、tool result 多輪、request cancellation、error handling、context；Runtime 端到端與唯讀強制測試。
+- 模型自動探索（`GET /v1/models`）與手動模型清單；支援含冒號的模型 ID。
+- 設定 schema（schemaVersion 1）、驗證、遷移；專案 `.qwen-plugin.json` 白名單覆寫。
+- 背景 Job：detached worker、FIFO 佇列、併發上限（預設 1）、timeout、max turns、PID 身分驗證的取消、`interrupted` 狀態恢復、session resume、歷史保留 200 筆。
+- Git worktree：每個 Job 獨立 branch、未提交修改需明確 include/exclude、job branch 自動 commit、`git merge-tree` 衝突分析與合併建議；從不 merge / push。
+- 結構化結果：檔案變更與 diff 來自 git、測試結果來自實際指令輸出，模型自述另存於 `agent_report`；回傳模式 `full` / `summary` / `local`。
+- 秘密遮罩（`redact`）套用於所有輸出、Job 紀錄與事件。
+- 主動委派：subagent `qwen:qwen-agent`（只有 Bash）與內部 skill `qwen-delegation`；遞迴防護 `QWEN_PLUGIN_DEPTH`。
+- PreToolUse hook：主 Agent 編輯正被 in-place Qwen 寫入 Job 使用的目錄時先詢問（fail-open）。
+- 文件：`PLAN.md`、`CLAUDE.md`、`AGENTS.md`、`docs/ARCHITECTURE.md`、`SECURITY.md`、`CONFIGURATION.md`、`DEVELOPMENT.md`、`TROUBLESHOOTING.md`。
+- 測試：單元測試與以 Mock Gateway + 真實 `claude` CLI 執行的整合測試。
+
+### 安全修正（發佈前獨立審查）
+
+- Slash command 的 heredoc 分隔符改為含 session ID，使用者貼上的文字無法提前結束 heredoc 而被當成 shell 指令。
+- `--scope` 與受保護路徑同時套用到 Bash sandbox；超出範圍的變更會使 Job 失敗且不自動 commit。
+- Plugin 的 git 子程序不再繼承 Gateway Key。
+- `local` 模式不再經由進度、狀態或錯誤訊息洩漏內容；專案設定不能放寬回傳模式。
+- 既有 worktree 必須乾淨且不自動 commit；清理不會刪除 git-ignored 檔案。
+- Worker 異常死亡後先停止殘留的 Agent 再釋放 Job；寫入衝突檢查與建立 Job 為原子操作；每次送訊號前重新驗證程序身分。
+- git 檢查失敗、Runtime 非零退出、`--help` 或經 pipe 的測試指令，不再被回報為成功。
+
+### 實際使用回報的修正
+
+- 沒有任何可見輸出的任務不再標為 `completed`。
+- 寫入任務完成但沒有改檔、或實作／修復任務忘了加 `--write` 時，結果標題直接標示，並提供 `change_state` 欄位。
+- 回合數改以模型回應計算，不再提早終止；預設上限 150。
+- 非 git 目錄會列出變更的檔案，並納入範圍檢查。
+- 被取消、逾時或終止的任務會保留回合數與權限拒絕紀錄；被中斷的測試不再算失敗。
+- 新增逐字串流進度、`stop_reason` 與 token 紀錄（不含思考內容），並可偵測 Gateway 中斷。
+- 測試後又修改檔案時會警告測試結果可能過期；移到背景執行的測試不再當成通過。
+- 新增 `--effort` / `runtime.effort`；寫入任務會告知 Agent 可用的指令，並要求直接寫檔。
+
+- 新增 `runtime.allowLocalServer`（預設關閉），讓寫入任務能啟動並檢查本機網站。
+- 任務結束時會停止 Agent 留下的背景程序。
+
+### 已知限制
+
+- `opencode` runtime provider 尚未實作（fail closed）。
+- 委派 envelope 的 `task_id`、`project_root`、`working_directory` 欄位被忽略（由 Plugin 決定）。
+- 寫入衝突檢查只比對完全相同的工作目錄。
+- `runtime.autocompactTokens` 小於 100000 的非零值會被忽略。

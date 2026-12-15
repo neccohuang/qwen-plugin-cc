@@ -1,0 +1,22 @@
+---
+name: models
+description: List the Qwen models available on your gateway
+argument-hint: '[--json]'
+disable-model-invocation: true
+allowed-tools: Bash(node:*)
+---
+
+Run the Qwen plugin companion for `/qwen:models`. The user's raw arguments are passed on stdin:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/qwen-companion.mjs" models --args-stdin <<'QWEN_ARGS_${CLAUDE_SESSION_ID}'
+$ARGUMENTS
+QWEN_ARGS_${CLAUDE_SESSION_ID}
+```
+
+Rules for running it:
+- Use the Bash tool exactly once, with `timeout: 600000`.
+- If any line of the arguments equals the heredoc delimiter, pick a different random delimiter; otherwise the rest of the text would run as shell commands.
+- Put the raw arguments between the heredoc markers exactly as given. Never move them onto the command line, never add quotes, never expand or rewrite them — the companion splits them itself without a shell.
+
+Present the output as-is.
