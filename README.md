@@ -181,6 +181,7 @@
 - 技術問題由 Claude 回答，Qwen 接著做，您會看到一行說明。
 - 需要權限，或需要您選擇時，Claude 會問您。Claude 的回答不能增加 Qwen 的權限，這由程式強制。
 - 連續回答 2 次仍卡住時，會停下來向您報告。
+- 任務紀錄可能包含 Claude 的回答。**請勿用這些紀錄訓練或微調模型**，並請以自己的帳號使用；詳見 [Anthropic 條款](https://www.anthropic.com/legal/consumer-terms)。
 - 問題與回答會出現在主 Claude 的對話中。`--return-mode local` 的任務不會顯示問題內容，只通知您查看本機檔案。
 
 **單一任務的網域許可**：寫入任務預設不能連網。加上 `--allow-domain registry.npmjs.org` 時，Plugin 會跳出 macOS 視窗，列出網站、資料夾與風險；按下同意才會開始，而且只對這個任務有效，續接時要重新詢問。未回應視為不同意，模型或 Claude Code 的自動模式都無法代替您回答。允許 `registry.npmjs.org` 時也會開放 `npm install --ignore-scripts`（不執行套件的安裝程式）。若任務因為連不上某個網站而受阻，結果會列出網站名稱。Linux 或沒有桌面的環境無法顯示視窗，會拒絕執行。請注意：同意後，Qwen 執行的程式有可能把專案內容傳到該網站。
