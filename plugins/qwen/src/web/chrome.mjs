@@ -6,6 +6,7 @@ import dns from "node:dns/promises";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { startProxy } from "./egress-proxy.mjs";
 import { checkWebUrl, isPublicAddress } from "./net-guard.mjs";
 
 const MAC = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"];
@@ -34,20 +35,26 @@ export async function assertPublicHost(/** @type {string} */ url, allowed = isPu
 
 export class Chrome {
   /**
-   * @param {{ profileDir: string, headless: boolean, startUrl?: string, throwaway?: boolean, allowed?: (ip: string) => boolean }} o
+   * @param {{ profileDir: string, headless: boolean, startUrl?: string, throwaway?: boolean, offline?: boolean, allowed?: (ip: string) => boolean }} o
    */
-  static async launch({ profileDir, headless, startUrl = "about:blank", throwaway = false, allowed }) {
+  static async launch({ profileDir, headless, startUrl = "about:blank", throwaway = false, offline = false, allowed = isPublicAddress }) {
     const bin = findChrome();
     if (!bin) throw new Error("Google Chrome was not found on this computer");
+    const proxy = await startProxy(offline ? null : allowed);
     const child = spawn(bin, [
       ...(headless ? ["--headless=new"] : ["--new-window"]),
       "--remote-debugging-pipe", `--user-data-dir=${profileDir}`,
       "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-breakpad", "--metrics-recording-only",
       "--disable-features=PasswordManagerOnboarding,AutofillServerCommunication",
+      // Our tabs are never in front; without these their timers run once a second or less.
+      "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
+      // Everything goes through our proxy, this computer's own addresses included.
+      `--proxy-server=${proxy.url}`, "--proxy-bypass-list=<-loopback>", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp",
       ...(throwaway ? ["--use-mock-keychain", "--password-store=basic"] : []),
       startUrl,
     ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
-    const c = new Chrome(child, allowed ?? isPublicAddress);
+    const c = new Chrome(child, allowed);
+    c.exited.then(proxy.close);
     await c.send("Browser.getVersion");
     return c;
   }
@@ -110,7 +117,7 @@ export class Chrome {
 
   /**
    * Run fn in a background tab. Every page load in it, redirects included, must
-   * pass mayLoad and lead to a public address.
+   * pass mayLoad. (The proxy keeps all other traffic on the public internet.)
    * @template T
    * @param {(u: string) => string | null} mayLoad returns a reason to refuse
    * @param {(tab: { session: string, open: (url: string) => Promise<void> }) => Promise<T>} fn
@@ -128,10 +135,6 @@ export class Chrome {
       if (m.sessionId !== session) return;
       if (m.method === "Page.loadEventFired") loaded();
       if (m.method === "Page.javascriptDialogOpening") this.send("Page.handleJavaScriptDialog", { accept: false }, session).catch(() => {});
-      if (m.method === "Network.responseReceived" && m.params.type === "Document" && m.params.frameId === mainFrame) {
-        const ip = String(m.params.response.remoteIPAddress ?? "").replace(/^\[|\]$/g, "");
-        if (ip && !this.allowed(ip)) refused = `blocked: ${ip} is not a public internet address`;
-      }
       if (m.method === "Fetch.requestPaused") {
         const url = m.params.request.url;
         let why = null;
@@ -196,41 +199,76 @@ export class Chrome {
   }
 
   /**
-   * Download with the browser's own login state. Cookies stay inside Chrome.
-   * @param {string} url @param {{ maxBytes: number, pageUrl: string, mayLoad: (u: string) => string | null, timeoutMs?: number }} o
+   * One request with the browser's login state, like opening the address, but
+   * the answer goes to us. A redirect is returned, not followed, so the caller
+   * decides about the next address. Cookies stay inside Chrome.
+   * @param {string} url @param {{ maxBytes: number, referrer?: string, timeoutMs?: number }} o
+   * @returns {Promise<{ location: string } | { location?: undefined, contentType: string, disposition: string, body: Buffer }>}
    */
-  async download(url, { maxBytes, pageUrl, mayLoad, timeoutMs = 300000 }) {
-    await assertPublicHost(url, this.allowed);
-    return this.withTab(mayLoad, async ({ session, open }) => {
-      await open(pageUrl); // requests then carry the right origin
-      const { frameTree } = await this.send("Page.getFrameTree", {}, session);
-      const { resource } = await this.send("Network.loadNetworkResource", { frameId: frameTree.frame.id, url, options: { disableCache: false, includeCredentials: true } }, session, timeoutMs);
-      try {
-        if (resource.httpStatusCode && resource.httpStatusCode !== 200) throw new Error(`HTTP ${resource.httpStatusCode}`);
-        if (!resource.success || !resource.stream) throw new Error(resource.netErrorName ?? "download failed");
-        const deadline = Date.now() + timeoutMs;
-        const chunks = [];
-        let size = 0;
-        for (;;) {
-          const x = await this.send("IO.read", { handle: resource.stream, size: 1 << 20 }, session);
-          const b = Buffer.from(x.data, x.base64Encoded ? "base64" : "utf8");
-          size += b.length;
-          if (size > maxBytes) throw new Error(`larger than the limit of ${Math.round(maxBytes / 1e6)} MB`);
-          if (Date.now() > deadline) throw new Error("timed out");
-          chunks.push(b);
-          if (x.eof) break;
-        }
-        const h = Object.fromEntries(Object.entries(resource.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
-        return { url, contentType: h["content-type"] ?? "", disposition: h["content-disposition"] ?? "", body: Buffer.concat(chunks) };
-      } finally {
-        if (resource.stream) await this.send("IO.close", { handle: resource.stream }, session).catch(() => {});
+  async fetchHop(url, { maxBytes, referrer, timeoutMs = 300000 }) {
+    const deadline = Date.now() + timeoutMs;
+    const { targetId } = await this.send("Target.createTarget", { url: "about:blank", background: true });
+    /** @type {(m: any) => void} */
+    let listener = () => {};
+    try {
+      const { sessionId: session } = await this.send("Target.attachToTarget", { targetId, flatten: true });
+      await this.send("Network.enable", {}, session);
+      await this.send("Network.setBypassServiceWorker", { bypass: true }, session);
+      let sent = false;
+      const answer = new Promise((ok) => {
+        listener = (m) => {
+          if (m.sessionId !== session || m.method !== "Fetch.requestPaused") return;
+          const p = m.params;
+          if (p.responseStatusCode !== undefined || p.responseErrorReason) return ok(p);
+          if (sent) return void this.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, session).catch(() => {});
+          sent = true;
+          // Some servers answer "text/html" requests for a picture with a page around it.
+          const headers = Object.entries({ ...p.request.headers, Accept: "*/*" }).map(([name, value]) => ({ name, value }));
+          this.send("Fetch.continueRequest", { requestId: p.requestId, headers }, session).catch(() => {});
+        };
+        this.listeners.add(listener);
+      });
+      await this.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }, { urlPattern: "*", requestStage: "Response" }] }, session);
+      this.send("Page.navigate", { url, ...(referrer ? { referrer, referrerPolicy: "unsafeUrl" } : {}) }, session, timeoutMs).catch(() => {});
+      const gone = this.exited.then(() => Promise.reject(new Error("the browser was closed")));
+      gone.catch(() => {});
+      const p = await Promise.race([answer, gone, sleep(Math.min(60000, timeoutMs)).then(() => Promise.reject(new Error("timed out")))]);
+      if (p.responseErrorReason) throw new Error(`could not connect (${p.responseErrorReason})`);
+      const h = Object.fromEntries((p.responseHeaders ?? []).map((/** @type {any} */ x) => [x.name.toLowerCase(), String(x.value)]));
+      if (p.responseStatusCode >= 300 && p.responseStatusCode < 400 && h.location) return { location: h.location };
+      if (p.responseStatusCode !== 200) throw new Error(`HTTP ${p.responseStatusCode}`);
+      const { stream } = await this.send("Fetch.takeResponseBodyAsStream", { requestId: p.requestId }, session);
+      const chunks = [];
+      let size = 0;
+      for (;;) {
+        const x = await this.send("IO.read", { handle: stream, size: 1 << 20 }, session);
+        const b = Buffer.from(x.data, x.base64Encoded ? "base64" : "utf8");
+        size += b.length;
+        if (size > maxBytes) throw new Error(`larger than the limit of ${Math.round(maxBytes / 1e6)} MB`);
+        if (Date.now() > deadline) throw new Error("timed out");
+        chunks.push(b);
+        if (x.eof) break;
       }
+      return { contentType: h["content-type"] ?? "", disposition: h["content-disposition"] ?? "", body: Buffer.concat(chunks) };
+    } finally {
+      this.listeners.delete(listener);
+      await this.send("Target.closeTarget", { targetId }).catch(() => {});
+    }
+  }
+
+  /** Whether this browser holds cookies for a host (other than bot checks and statistics). */
+  async hasLogin(/** @type {string} */ host) {
+    const { cookies } = await this.send("Storage.getCookies");
+    return cookies.some((/** @type {any} */ c) => {
+      const d = c.domain.replace(/^\./, "").toLowerCase();
+      return (host === d || (c.domain.startsWith(".") && host.endsWith(`.${d}`))) && !/^(__cf|cf_|_ga|_gid)/i.test(c.name);
     });
   }
 
   /**
    * Run a script written by the model on data, inside Chrome's renderer sandbox:
-   * an empty page without network, files, or access to this process.
+   * an empty page without files or access to this process. Use it only on a
+   * browser launched with offline: true; there even workers have no network.
    * @param {string} code function body; gets \`data\` (parsed JSON or null) and \`text\`
    * @param {string} text @returns {Promise<string>} the result as JSON
    */

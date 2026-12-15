@@ -28,6 +28,16 @@ export async function httpGet(rawUrl, { maxBytes, timeoutMs = 60000, referer, ac
   throw new Error("too many redirects");
 }
 
+/**
+ * One request without following a redirect.
+ * @param {string} rawUrl
+ * @param {{ maxBytes: number, timeoutMs?: number, referer?: string, allowed?: (ip: string) => boolean }} o
+ * @returns {Promise<{ location: string } | { location?: undefined, contentType: string, disposition: string, body: Buffer }>}
+ */
+export function httpHop(rawUrl, { maxBytes, timeoutMs = 60000, referer, allowed = isPublicAddress }) {
+  return once(checkWebUrl(rawUrl, allowed), { maxBytes, timeoutMs, referer, accept: "*/*", allowed });
+}
+
 /** @param {URL} url @param {any} o @returns {Promise<any>} */
 function once(url, { maxBytes, timeoutMs, referer, accept, allowed }) {
   return new Promise((resolve, reject) => {

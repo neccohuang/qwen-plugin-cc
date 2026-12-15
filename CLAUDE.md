@@ -48,7 +48,7 @@ docs/                               ARCHITECTURE / SECURITY / CONFIGURATION / DE
 5. 不得 fallback 至任何官方或其他模型端點。`security.allowCloudFallback`、`security.telemetry`、`worktree.autoMerge` 只能是 `false`。
 6. Runtime 子程序環境變數一律由 allow-list 建立，不繼承父程序的 `ANTHROPIC_*`、`CLAUDE_CODE_*`、OAuth、雲端供應商設定；使用 Plugin 專屬的 `CLAUDE_CONFIG_DIR`。
 7. 不得使用 `--dangerously-skip-permissions` 或 `bypassPermissions`。權限必須由 Runtime 的真實工具/權限/sandbox 機制強制，不能只靠 Prompt。若無法可靠強制唯讀，必須拒絕執行，而不是宣稱已受保護。
-8. 外部程序一律使用 `spawn`/`spawnSync` 參數陣列，**不使用 shell**，不 `exec` 字串；不執行模型輸出的字串（例外：`process_file` 的 JavaScript 只在離線的 Chrome renderer sandbox 內執行）。
+8. 外部程序一律使用 `spawn`/`spawnSync` 參數陣列，**不使用 shell**，不 `exec` 字串；不執行模型輸出的字串（例外：`process_file` 的 JavaScript 只在沒有任何對外連線的獨立 Chrome renderer sandbox 內執行）。
 9. 使用者文字（`$ARGUMENTS`）經 quoted heredoc 由 stdin 傳入，以 `splitArgs` 解析，不經 shell 展開。
 10. 路徑必須防範 traversal 與 symlink escape（`validateScope`、`realpath`、runtime `--restricted`）。
 11. 專案內 `.qwen-plugin.json` 只能覆寫白名單鍵；任何會改變流量目的地、放寬權限或降低安全的設定只能放在全域設定。

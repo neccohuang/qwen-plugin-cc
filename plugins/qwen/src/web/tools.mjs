@@ -94,29 +94,34 @@ export function createWebTools({ dir, allowed, limits = {}, login = null }) {
 
   /** @type {Promise<{ chrome: Chrome, profile: string }> | null} */
   let browser = null;
-  const startBrowser = () => {
-    browser ??= (async () => {
-      const profile = fs.mkdtempSync(path.join(os.tmpdir(), "qwen-chrome-"));
-      try {
-        return { chrome: await Chrome.launch({ profileDir: profile, headless: true, throwaway: true, allowed }), profile };
-      } catch (err) {
-        removeProfile(profile);
-        throw err;
-      }
-    })();
-    return browser;
+  const launch = async (/** @type {{ offline?: boolean }} */ o = {}) => {
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), "qwen-chrome-"));
+    try {
+      return { chrome: await Chrome.launch({ profileDir: profile, headless: true, throwaway: true, allowed, ...o }), profile };
+    } catch (err) {
+      removeProfile(profile);
+      throw err;
+    }
   };
+  const startBrowser = () => (browser ??= launch());
   const render = async (/** @type {string} */ url) => {
     const r = await (await startBrowser()).chrome.readPage(url);
     return { url: r.url, status: r.status, page: toPage(r) };
   };
   async function close() {
-    const b = await browser?.catch(() => null);
-    browser = null;
-    if (!b) return;
-    await b.chrome.close();
-    removeProfile(b.profile);
+    const all = await Promise.all([browser, scriptBrowser].map((b) => b?.catch(() => null)));
+    browser = scriptBrowser = null;
+    for (const b of all) {
+      if (!b) continue;
+      await b.chrome.close();
+      removeProfile(b.profile);
+    }
   }
+
+  // Model scripts get a browser of their own that cannot connect anywhere.
+  /** @type {Promise<{ chrome: Chrome, profile: string }> | null} */
+  let scriptBrowser = null;
+  const startScriptBrowser = () => (scriptBrowser ??= launch({ offline: true }));
 
   /** Last pages read, so that paging does not load them again. @type {Map<string, any>} */
   const cache = new Map();
@@ -212,7 +217,7 @@ export function createWebTools({ dir, allowed, limits = {}, login = null }) {
     const L = [];
     if (all) {
       if (files?.length) throw new Error("use either files or all_images, not both");
-      const { page, unread, file } = await getPage(String(pageUrl));
+      const { page, unread, file } = await getPage(String(pageUrl), cache.has(`true ${pageUrl}`) ? { rendered: true, fresh: false } : {});
       if (file) throw new Error(file);
       const skip = new Set(Array.isArray(exclude) ? exclude.map(String) : []);
       files = page.images.filter((i) => !skip.has(i.url)).map((i) => ({ url: i.url, filename: /^(CSS background|page preview|video poster)/.test(i.alt) ? `${i.alt.split(" ").slice(0, 2).join("-").replace("CSS-", "")}-${(new URL(i.url).pathname.split("/").pop() ?? "").replace(/%[0-9a-f]{2}/gi, "")}` : i.alt.replace(/[\\/]/g, "-").slice(0, 80) }));
@@ -223,8 +228,20 @@ export function createWebTools({ dir, allowed, limits = {}, login = null }) {
     if (!all && files.length > lim.urlsPerCall) throw new Error(`at most ${lim.urlsPerCall} files per call`);
     const referer = /^https?:\/\//.test(String(pageUrl ?? "")) ? String(pageUrl) : undefined;
     let ok = 0;
+    /** @type {{ f: any, host: string }[]} */
+    const later = [];
     for (const f of files) {
       const r = await save([String(f?.url)], f?.filename, referer);
+      if (r.needs) {
+        later.push({ f, host: r.needs });
+        continue;
+      }
+      if (r.ok) ok++;
+      L.push(r.text);
+    }
+    if (later.length) await askUser(later.map((x) => x.host));
+    for (const { f } of later) {
+      const r = await save([String(f?.url)], f?.filename, referer, true);
       if (r.ok) ok++;
       L.push(r.text);
     }
@@ -233,9 +250,29 @@ export function createWebTools({ dir, allowed, limits = {}, login = null }) {
     return L.join("\n");
   }
 
-  /** Download the first address that works. @returns {Promise<{ ok: boolean, text: string, stop?: boolean }>} */
-  async function save(/** @type {string[]} */ urls, /** @type {string | undefined} */ filename, /** @type {string | undefined} */ referer) {
+  /** The user refused all, or did not answer: no more questions in this job. */
+  let noQuestions = false;
+  /** Hosts the user was asked about. @type {Set<string>} */
+  const asked = new Set();
+  /** One question for all sites that need the login. */
+  async function askUser(/** @type {string[]} */ hosts) {
+    /** @type {Record<string, number>} */
+    const counts = {};
+    for (const h of hosts) if (!asked.has(h)) counts[h] = (counts[h] ?? 0) + 1;
+    if (noQuestions || !Object.keys(counts).length) return;
+    const r = await ask(/** @type {string} */ (login), { op: "consent", hosts: counts }, { timeoutMs: 700000 });
+    for (const h of Object.keys(counts)) asked.add(h);
+    noQuestions = r.stop;
+  }
+
+  /**
+   * Download the first address that works. `needs` names a site where the login
+   * is needed and the user has not been asked yet.
+   * @returns {Promise<{ ok: boolean, text: string, stop?: boolean, needs?: string }>}
+   */
+  async function save(/** @type {string[]} */ urls, /** @type {string | undefined} */ filename, /** @type {string | undefined} */ referer, final = false) {
     let error = "no address";
+    let needs = "";
     for (const url of urls) {
       try {
         if (usedFiles >= lim.jobFiles) return { ok: false, stop: true, text: `limit of ${lim.jobFiles} files per job reached` };
@@ -245,6 +282,15 @@ export function createWebTools({ dir, allowed, limits = {}, login = null }) {
         const r = login
           ? await ask(login, { op: "file", url, maxBytes })
           : await httpGet(url, { maxBytes, timeoutMs: 300000, referer, allowed });
+        if (r.needs) {
+          if (!final && !noQuestions && !asked.has(r.needs)) needs ||= r.needs;
+          throw new Error(`${r.needs} needs your login, and using it there was not allowed`);
+        }
+        // Parallel downloads were each given the same remaining size.
+        if (usedBytes + r.body.length > lim.jobBytes) {
+          usedFiles--;
+          return { ok: false, stop: true, text: "total download limit for this job reached" };
+        }
         const saved = saveFile(dir, chooseName({ ...r, wanted: filename }), r.body, r.url);
         usedBytes += saved.bytes;
         log([saved.file, r.url, r.contentType, saved.bytes, saved.sha256, ""]);
@@ -254,6 +300,7 @@ export function createWebTools({ dir, allowed, limits = {}, login = null }) {
         error = /** @type {Error} */ (err).message;
       }
     }
+    if (needs) return { ok: false, needs, text: "" };
     log(["", String(urls[0]).slice(0, 2000), "", 0, "", error]);
     return { ok: false, text: `FAILED ${String(urls[0]).slice(0, 300)}: ${error}` };
   }
@@ -269,7 +316,7 @@ export function createWebTools({ dir, allowed, limits = {}, login = null }) {
 
   async function processFile(/** @type {any} */ { file, code, save_as: saveAs }) {
     const text = readJobText(String(file));
-    const result = await (await startBrowser()).chrome.runScript(String(code), text);
+    const result = await (await startScriptBrowser()).chrome.runScript(String(code), text);
     const shown = result.length > lim.scriptOutput ? `${result.slice(0, lim.scriptOutput)}\n[... shortened; ${result.length} characters in total. Return less, for example a count or the first few items]` : result;
     if (!saveAs) return shown;
     const items = listItems(result);
@@ -291,17 +338,24 @@ export function createWebTools({ dir, allowed, limits = {}, login = null }) {
     const failed = [];
     let stop = "";
     let next = 0;
+    /** @type {string[]} */
+    const later = [];
     const worker = async () => {
       while (next < todo.length && !stop && Date.now() < until) {
         const item = todo[next++];
         const r = await save(item.urls, item.filename, referer);
         if (r.stop) return void ((stop = r.text), next--);
+        if (r.needs) {
+          later.push(r.needs); // not marked as tried: the next call gets it
+          continue;
+        }
         tried.add(item.urls[0]);
         if (r.ok) ok++;
         else failed.push(r.text);
       }
     };
     await Promise.all(Array.from({ length: login ? 1 : lim.parallel }, worker));
+    if (later.length) await askUser(later);
     const left = todo.length - ok - failed.length;
     return [
       `List: ${items.length} entries, ${items.length - todo.length} already handled. This call: ${ok} saved, ${failed.length} failed. Remaining: ${left}.`,
@@ -317,7 +371,7 @@ export function createWebTools({ dir, allowed, limits = {}, login = null }) {
 function csv(/** @type {unknown} */ v) {
   const s = String(v).replace(/[\r\n]+/g, " ");
   // A leading = + - @ would be run as a formula by spreadsheet programs.
-  return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
+  return `"${(/^['=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
 }
 
 /** @returns {{ urls: string[], filename?: string }[]} */

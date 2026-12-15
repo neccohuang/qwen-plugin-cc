@@ -54,7 +54,8 @@ Claude Code 主 Session（Opus / Sonnet，使用者原本的登入與設定，�
 | Hook | `plugins/qwen/hooks/hooks.json`、`scripts/session-end-hook.mjs` | SessionEnd：關閉登入視窗並刪除該 session 的網頁登入 |
 | 網頁工具 | `scripts/web-tools-server.mjs`、`src/web/{tools,fetch,net-guard,html,download,deliver}.mjs` | `research`、`download` 專用的私有 MCP server：`fetch_page`、`download`、`process_file` |
 | Chrome | `src/web/chrome.mjs` | 以 `--remote-debugging-pipe` 控制的拋棄式 Chrome：讀取 JavaScript 頁面、離線執行 `process_file` |
-| 登入視窗 | `scripts/login-browser.mjs`、`src/web/login-browser.mjs` | 每個 session、每個網站一個看管程序與獨立 profile；規則見 SECURITY 3.1.1 |
+| 對外連線 | `src/web/egress-proxy.mjs` | Chrome 唯一的對外通道，只連到檢查過的公開位址；離線模式拒絕所有連線 |
+| 登入視窗 | `scripts/login-browser.mjs`、`src/web/login-consent.mjs`、`src/web/login-browser.mjs` | 每個 session、每個網站一個看管程序與獨立 profile；規則見 SECURITY 3.1.1 |
 | Companion | `plugins/qwen/scripts/qwen-companion.mjs` | 指令分派、輸出 `redact()`、錯誤處理 |
 | `src/cli` | `args.mjs`、`render.mjs` | 無 shell 的參數切分與旗標解析；結果 / Job 呈現 |
 | `src/commands` | `setup`、`doctor`、`config`（含 models/model）、`tasks`、`jobs` | 各指令實作 |

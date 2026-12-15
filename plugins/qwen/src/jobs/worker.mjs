@@ -170,7 +170,9 @@ export async function runWorker(jobId) {
     if (saved.length) {
       try {
         const placed = deliver(workDir, [...filesChanged, SOURCES_FILE], job.out_dir);
-        downloads.files.forEach((f, i) => (f.path = placed[i].path));
+        downloads.files.forEach((f, i) => (f.path = placed[i].path ?? f.path));
+        const lost = placed.filter((p) => p.error);
+        if (lost.length) warnings.push(`${lost.length} file(s) could not be copied to ${job.out_dir} and are still in ${workDir}: ${lost.slice(0, 5).map((p) => `${p.name} (${p.error})`).join("; ")}`);
       } catch (err) {
         downloads.folder = workDir;
         warnings.push(`the files could not be copied to ${job.out_dir} (${/** @type {Error} */ (err).message}); they are in ${workDir}`);
@@ -216,6 +218,7 @@ export async function runWorker(jobId) {
 
 async function finalize(jobId, { status, failure = null, outcome = null, filesChanged = [], stat = [], gitInfo = null, warnings = [], scopePrefix = "", verifiable = true, filesSource = "git", downloads = null }) {
   const job = readJob(jobId);
+  if (job.web_login?.single) await closeLogin(job.web_login.dir).catch(() => {});
   if (TERMINAL.has(job.status) && job.result) return job;
   const final = { ...job, status };
   const result = buildResult({ job: final, outcome, failure, filesChanged, diffStat: stat, gitInfo, warnings, scopePrefix, verifiable, filesSource, downloads });

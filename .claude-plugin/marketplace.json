@@ -5,13 +5,13 @@
   },
   "metadata": {
     "description": "Delegate coding tasks from Claude Code to a Qwen model served by your own Anthropic-compatible gateway.",
-    "version": "0.5.0"
+    "version": "0.5.1"
   },
   "plugins": [
     {
       "name": "qwen",
       "description": "Run an isolated coding agent on your own Qwen gateway: tasks, implementation, fixes, tests, reviews, background jobs and git worktrees.",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "source": "./plugins/qwen"
     }
   ]

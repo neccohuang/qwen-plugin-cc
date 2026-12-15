@@ -45,7 +45,8 @@ export function resolveOutDir(out, { cwd, root }) {
 /**
  * Copy new files to the user's folder. Existing files are never overwritten.
  * @param {string} from @param {string[]} files @param {string} outDir
- * @returns {{ name: string, path: string }[]}
+ * One file that cannot be copied does not stop the others.
+ * @returns {{ name: string, path: string | null, error?: string }[]}
  */
 export function deliver(from, files, outDir) {
   fs.mkdirSync(outDir, { recursive: true });
@@ -58,10 +59,10 @@ export function deliver(from, files, outDir) {
         fs.copyFileSync(path.join(from, name), target, fs.constants.COPYFILE_EXCL);
         return { name, path: target };
       } catch (err) {
-        if (/** @type {any} */ (err).code !== "EEXIST") throw err;
+        if (/** @type {any} */ (err).code !== "EEXIST") return { name, path: null, error: /** @type {Error} */ (err).message };
       }
     }
-    throw new Error(`too many files named ${name} in ${outDir}`);
+    return { name, path: null, error: `too many files named ${name} in ${outDir}` };
   });
 }
 
@@ -78,6 +79,8 @@ export function readSources(/** @type {string} */ dir) {
   }
   return text.split("\n").slice(1).filter(Boolean).map((line) => {
     const [file, url, type, bytes, sha256, error] = [...line.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1].replace(/""/g, '"'));
-    return { file, url, type, bytes: Number(bytes), sha256, error };
+    // The log marks values a spreadsheet would run as a formula.
+    const plain = (/** @type {string} */ v) => v.replace(/^'(?=['=+\-@])/, "");
+    return { file: plain(file), url, type, bytes: Number(bytes), sha256, error };
   });
 }

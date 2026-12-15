@@ -12,14 +12,19 @@ import { fileURLToPath } from "node:url";
 import { processIdentity, isSameProcess } from "../jobs/process.mjs";
 import { ensurePrivateDir, qwenHome, readJson, writeJsonAtomic } from "../utils/fs.mjs";
 import { Chrome, findChrome, removeProfile } from "./chrome.mjs";
+import { httpHop } from "./fetch.mjs";
 import { readHtml } from "./html.mjs";
-import { checkWebUrl } from "./net-guard.mjs";
+import { askLoginUse, closeDialogs } from "./login-consent.mjs";
+import { checkWebUrl, isPublicAddress } from "./net-guard.mjs";
 
 const MAX_AGE_MS = 12 * 3600 * 1000;
 const SERVER = fileURLToPath(new URL("../../scripts/login-browser.mjs", import.meta.url));
 const MARKER = "login-browser.mjs";
 // Reading must not change anything on the account.
-const ACTION_LINK = /(log|sign)[-_]?(out|off)|delete|remove|unsubscribe|deactivate|cancel|登出|刪除|取消/i;
+const ACTION_LINK = /(log|sign)(out|off)|(?<![a-z])(log|sign)[\s\p{P}]+(out|off)(?![a-z])|delete|remove|unsubscribe|deactivate|cancel|登出|退出登|刪除|删除|取消|ログアウト|로그아웃|abmelden|d[ée]connexion|cerrar sesi/iu;
+const MAX_REDIRECTS = 8;
+/** A window nobody confirmed is closed after this time. */
+const UNCONFIRMED_MS = 10 * 60 * 1000;
 
 const root = () => path.join(qwenHome(), "web");
 /** Short name: Unix socket paths may have at most 103 bytes. */
@@ -41,7 +46,8 @@ export const onSite = (/** @type {string} */ url, /** @type {string} */ site) =>
 /**
  * What a job may open with the user's login: the given address, and links found
  * on pages of the same site. The model cannot make up addresses, so it can
- * neither trigger actions nor smuggle data out in a URL.
+ * neither trigger actions nor smuggle data out in a URL. Files may be on other
+ * sites, but the login is not used there without a yes (see getFile).
  */
 export class SiteRules {
   /** @param {string} startUrl */
@@ -99,11 +105,58 @@ const safeHost = (/** @type {string} */ u) => {
 const safePath = (/** @type {string} */ u) => {
   try {
     const x = new URL(u);
-    return x.pathname + x.search;
+    return decodeURIComponent((x.pathname + x.search).replace(/\+/g, " "));
   } catch {
     return u;
   }
 };
+
+/**
+ * Get a file found on a page. The login is used on the site itself and on hosts
+ * the user allowed; everywhere else, after redirects too, the request is
+ * anonymous. Needs a yes first -> { needs: host }.
+ * @param {string} start
+ * @param {{
+ *   own: (url: string) => boolean, hasLogin: (host: string) => Promise<boolean>, referrer: string,
+ *   withLogin: (url: string, referrer?: string) => Promise<any>, anonymous: (url: string, referrer?: string) => Promise<any>,
+ * }} o
+ * @returns {Promise<{ needs: string } | { needs?: undefined, url: string, contentType: string, disposition: string, body: Buffer }>}
+ */
+export async function getFile(start, { own, hasLogin, referrer, withLogin, anonymous }) {
+  let url = start;
+  /** Hosts asked without the login, in order. @type {Set<string>} */
+  const outside = new Set();
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const mine = own(url);
+    if (!mine) outside.add(new URL(url).hostname);
+    // Other sites learn where the link was, not the full address of the page.
+    const from = new URL(url).origin === new URL(referrer).origin ? referrer : `${new URL(referrer).origin}/`;
+    let r;
+    let error;
+    try {
+      r = await (mine ? withLogin : anonymous)(url, from);
+    } catch (err) {
+      error = /** @type {Error} */ (err);
+    }
+    if (r?.location) {
+      const next = new URL(r.location, url);
+      if (url.startsWith("https:") && next.protocol !== "https:") throw new Error("blocked: redirect from https to http");
+      if (own(next.href) && ACTION_LINK.test(safePath(next.href))) throw new Error("the link leads to an action (log out, delete, ...) and was not followed");
+      url = next.href;
+      continue;
+    }
+    const refused = error ? /^HTTP 40[13]$/.test(error.message) : /html/i.test(r.contentType) && !/\.x?html?$/i.test(new URL(start).pathname);
+    if (refused) {
+      // A 401/403 comes from the host that needs the login. A login page usually
+      // means that an earlier host sent us to a sign-in service.
+      const order = error && !mine ? [new URL(url).hostname, ...outside] : outside;
+      for (const h of order) if (await hasLogin(h)) return { needs: h };
+    }
+    if (error) throw error;
+    return { url, contentType: r.contentType, disposition: r.disposition, body: r.body };
+  }
+  throw new Error("too many redirects");
+}
 
 /** Rendered page -> the structure fetch_page works with. */
 export function toPage(/** @type {{url: string, html: string, images: any[]}} */ r) {
@@ -126,7 +179,15 @@ export async function runLoginBrowser(dir) {
   const meta = readJson(path.join(dir, "meta.json"));
   const test = process.env.QWEN_WEB_TEST_ALLOW_LOOPBACK === "1";
   const rules = new SiteRules(meta.url);
-  const chrome = await Chrome.launch({ profileDir: path.join(dir, "profile"), headless: test, throwaway: test, startUrl: meta.url, allowed: test ? () => true : undefined });
+  const allowed = test ? () => true : isPublicAddress;
+  const chrome = await Chrome.launch({ profileDir: path.join(dir, "profile"), headless: test, throwaway: test, startUrl: meta.url, allowed });
+  /** Further hosts the user allowed for downloads. @type {Set<string>} */
+  const granted = new Set();
+  let grantAll = false;
+  /** Hosts that really turned out to need the login; nothing else can be asked for. @type {Set<string>} */
+  const waiting = new Set();
+  // In tests the window is headless, so there is no user and no real login.
+  const askUser = test ? async () => JSON.parse(process.env.QWEN_WEB_TEST_CONSENT ?? '{"allow":[],"all":false,"stop":true}') : askLoginUse;
   /** @type {net.Server | undefined} */
   let server;
   let approved = false;
@@ -135,6 +196,7 @@ export async function runLoginBrowser(dir) {
     if (stopping) return;
     stopping = true;
     server?.close();
+    closeDialogs();
     await chrome.close().catch(() => {});
     removeProfile(dir);
     process.exit(0);
@@ -153,7 +215,15 @@ export async function runLoginBrowser(dir) {
       if (!buf.includes("\n")) return;
       const line = buf.split("\n")[0];
       buf = "";
-      queue = queue.then(() => answer(JSON.parse(line))).then(
+      let msg;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        return sock.destroy();
+      }
+      // One page at a time. Control messages and questions must not wait for that.
+      const work = ["page", "file"].includes(msg.op) ? (queue = queue.then(() => answer(msg), () => answer(msg))) : answer(msg);
+      work.then(
         ({ body, ...r }) => {
           sock.write(JSON.stringify({ ok: true, ...r, length: body?.length ?? 0 }) + "\n");
           sock.end(body);
@@ -162,6 +232,16 @@ export async function runLoginBrowser(dir) {
       );
     });
   }));
+  /** @type {Promise<any>} */
+  let asking = Promise.resolve();
+  const consent = async (/** @type {Record<string, number>} */ hosts) => {
+    const open = Object.fromEntries(Object.entries(hosts ?? {}).filter(([h]) => waiting.has(h) && !granted.has(h) && !grantAll).map(([h, n]) => [h, Number(n) || 1]));
+    if (!Object.keys(open).length) return { stop: false };
+    const a = await askUser(rules.site, open);
+    grantAll ||= a.all;
+    for (const h of a.allow) if (h in open) granted.add(h);
+    return { stop: a.stop };
+  };
   const answer = async (/** @type {any} */ m) => {
     if (m.op === "ping") return { approved };
     if (m.op === "approve") return { approved: (approved = true) };
@@ -184,8 +264,18 @@ export async function runLoginBrowser(dir) {
     if (m.op === "file") {
       const why = rules.file(String(m.url));
       if (why) throw new Error(why);
-      return chrome.download(String(m.url), { maxBytes: Number(m.maxBytes), pageUrl: rules.foundOn(String(m.url)) ?? meta.url, mayLoad: rules.load });
+      const maxBytes = Number(m.maxBytes);
+      const r = await getFile(String(m.url), {
+        own: (u) => grantAll || onSite(u, rules.site) || granted.has(new URL(u).hostname),
+        hasLogin: (h) => chrome.hasLogin(h),
+        referrer: rules.foundOn(String(m.url)) ?? meta.url,
+        withLogin: (u, referrer) => (checkWebUrl(u, allowed), chrome.fetchHop(u, { maxBytes, referrer })),
+        anonymous: (u, referer) => httpHop(u, { maxBytes, timeoutMs: 300000, referer, allowed }),
+      });
+      if (r.needs) waiting.add(r.needs);
+      return r;
     }
+    if (m.op === "consent") return (asking = asking.then(() => consent(m.hosts), () => consent(m.hosts)));
     throw new Error("unknown request");
   };
   await new Promise((r) => srv.listen(path.join(dir, "s"), () => r(null)));
@@ -195,7 +285,7 @@ export async function runLoginBrowser(dir) {
 
   const born = Date.now();
   setInterval(() => {
-    if (Date.now() - born > MAX_AGE_MS || (meta.owner && !isSameProcess(meta.owner)) || !fs.existsSync(dir)) stop();
+    if (Date.now() - born > (approved ? MAX_AGE_MS : UNCONFIRMED_MS) || (meta.owner && !isSameProcess(meta.owner)) || !fs.existsSync(dir)) stop();
   }, 10000);
 }
 
@@ -242,6 +332,9 @@ function owningClaude() {
   return null;
 }
 
+/** A little longer than the dialog of the other job stays open. */
+const WAIT_FOR_LOGIN_MS = 330000;
+
 export function loginSupported() {
   if (process.env.QWEN_WEB_TEST_ALLOW_LOOPBACK === "1") return findChrome() ? null : "Google Chrome was not found";
   if (process.platform !== "darwin" || process.env.QWEN_PLUGIN_NO_GUI) return "--login needs macOS with a desktop";
@@ -258,20 +351,40 @@ export async function openLogin({ url, session, confirm }) {
   const site = siteOf(url);
   ensurePrivateDir(root());
   const dir = dirFor(session, site);
-  if (fs.existsSync(dir)) {
+  // Creating the folder is the lock: whoever succeeds opens the window, and
+  // other jobs of the session wait for the same login.
+  const until = Date.now() + WAIT_FOR_LOGIN_MS;
+  for (let seen = false; ; ) {
+    try {
+      fs.mkdirSync(dir, { mode: 0o700 });
+      if (!seen) break;
+      fs.rmdirSync(dir);
+      throw new Error("the login was cancelled, so nothing was started");
+    } catch (err) {
+      if (/** @type {any} */ (err).code !== "EEXIST") throw err;
+    }
     const p = await ask(dir, { op: "ping" }, { timeoutMs: 3000 }).catch(() => null);
     if (p?.approved) {
-      const meta = readJson(path.join(dir, "meta.json"));
-      // Only a start address the window already knows can be opened; others need a new one.
-      if (norm(meta.url) === norm(url)) return { dir, site, reused: true };
+      // Only a start address the window already knows can be opened.
       await ask(dir, { op: "allow", url }, { timeoutMs: 3000 });
       return { dir, site, reused: true };
     }
-    await closeLogin(dir);
+    const meta = readJson(path.join(dir, "meta.json"));
+    const age = Date.now() - (fs.statSync(dir, { throwIfNoEntry: false })?.birthtimeMs ?? Date.now());
+    if (p) seen = true;
+    // The command that opened it is gone, so nobody will confirm this window.
+    if (meta?.opener ? !isSameProcess(meta.opener) : age > 5000) {
+      await closeLogin(dir);
+      seen = false;
+      continue;
+    }
+    if (Date.now() > until) throw new Error("another job is still waiting for this login; finish it and try again");
+    await new Promise((r) => setTimeout(r, 500));
   }
   ensurePrivateDir(dir);
   ensurePrivateDir(path.join(dir, "profile"));
-  writeJsonAtomic(path.join(dir, "meta.json"), { url, site, session, owner: owningClaude() });
+  const me = processIdentity(process.pid);
+  writeJsonAtomic(path.join(dir, "meta.json"), { url, site, session, owner: owningClaude(), opener: me ? { pid: me.pid, started: me.started, marker: "" } : null });
   const child = spawn(process.execPath, [SERVER, dir], { detached: true, stdio: "ignore", cwd: "/" });
   child.unref();
   let up = false;
