@@ -89,6 +89,14 @@ export function ignoredEntries(cwd) {
   return r.stdout.split("\0").filter((l) => l.startsWith("!! ")).map((l) => l.slice(3));
 }
 
+/**
+ * Git-ignored files below cwd, relative to it. Unlike ignoredEntries this also
+ * finds them inside untracked folders; fully ignored folders are one entry.
+ */
+export function ignoredFiles(/** @type {string} */ cwd) {
+  return git(cwd, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], { allowFail: false }).stdout.split("\0").filter(Boolean);
+}
+
 function hashFile(abs) {
   try {
     const st = fs.lstatSync(abs);

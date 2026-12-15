@@ -103,6 +103,7 @@ export function buildInvocation(spec) {
     QWEN_PLUGIN_DEPTH: "1",
     QWEN_PLUGIN_JOB_ID: jobId,
   });
+  Object.assign(env, profile.env ?? {});
   if (config.gateway.disableExperimentalBetas) env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS = "1";
   // Exactly one credential, for the gateway only. No ANTHROPIC_API_KEY when
   // using bearer auth so nothing can be sent as x-api-key to anyone.
@@ -120,12 +121,13 @@ export function buildInvocation(spec) {
     "--strict-mcp-config",
     "--disable-slash-commands",
     "--permission-prompts", "none",
-    "--tools", profile.tools.join(","),
+    "--tools", (profile.builtinTools ?? profile.tools).join(","),
     "--allowedTools", ...profile.allowedTools,
     "--disallowedTools", ...profile.disallowedTools,
     "--max-turns", String(maxTurns),
   ];
   if (Object.keys(profile.settings).length) args.push("--settings", JSON.stringify(profile.settings));
+  if (profile.mcpServers) args.push("--mcp-config", JSON.stringify({ mcpServers: profile.mcpServers }));
   if (spec.effort) args.push("--effort", spec.effort);
   if (appendSystemPrompt) args.push("--append-system-prompt", appendSystemPrompt);
   if (config.runtime.autocompactTokens >= 100000) args.push("--autocompact", String(config.runtime.autocompactTokens));
@@ -272,6 +274,7 @@ export function run(spec) {
       assistantTurns: 0,
       apiRetries: 0,
       filesTouched: [],
+      blockedDomains: [],
       editedAfterLastTest: false,
       responses: [],
     };
@@ -315,6 +318,9 @@ export function run(spec) {
         if (msg.model && msg.model !== spec.model) {
           outcome.isolationError = `runtime reported model ${msg.model}, expected ${spec.model}`;
           terminate("isolation");
+        } else if ((spec.profile.requiredTools ?? []).some((/** @type {string} */ t) => !(msg.tools ?? []).includes(t))) {
+          outcome.isolationError = "the web tools did not start";
+          terminate("isolation");
         } else if (extra.length) {
           outcome.isolationError = `runtime exposed unexpected tools: ${extra.join(", ")}`;
           terminate("isolation");
@@ -356,6 +362,9 @@ export function run(spec) {
           pending.delete(block.tool_use_id);
           const text = toolResultText(block);
           const isError = !!block.is_error;
+          if (call?.name === "Bash") {
+            for (const m of text.matchAll(/^deny network-outbound ([a-z0-9.-]+):\d+/gim)) if (!outcome.blockedDomains.includes(m[1]) && outcome.blockedDomains.length < 10) outcome.blockedDomains.push(m[1]);
+          }
           const rec = { name: call?.name ?? "?", input: call?.input, is_error: isError, output: text.slice(-1500) };
           const denied = isError && /Permission .*denied|requires approval/i.test(text);
           if (denied) deniedCalls.push({ tool: rec.name, input: rec.input });
@@ -437,8 +446,9 @@ export function run(spec) {
     });
     child.on("close", (code, signal) => {
       clearTimeout(timeout);
-      if (endTimer) clearTimeout(endTimer);
       if (buf.trim()) handleLine(buf.trim());
+      // After the last line: a final `result` may just have started the timer.
+      if (endTimer) clearTimeout(endTimer);
       if (!outcome.terminated) tracker.finish();
       // Calls that never got a result: a test among them has no known outcome.
       for (const call of pending.values()) {

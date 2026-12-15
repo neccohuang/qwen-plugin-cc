@@ -23,6 +23,8 @@ export const TASK_FLAGS = {
   "job-id": { type: "string" },
   scope: { type: "list" },
   base: { type: "string" },
+  out: { type: "string" },
+  "allow-domain": { type: "list" },
   "return-mode": { type: "string" },
   "wait-seconds": { type: "number" },
   json: { type: "boolean" },
@@ -67,6 +69,8 @@ export async function taskCommand(kind, tokens, { stdinEnvelope, ignoredFlags = 
     effort,
     scope: flags.scope ?? env.allowed_file_scope,
     base: flags.base,
+    out: flags.out ?? env.out,
+    allowDomains: flags["allow-domain"] ?? (env.allow_domains === undefined ? undefined : [env.allow_domains].flat()),
     resume,
     returnMode: flags["return-mode"] ?? env.return_mode,
     codingStandards: flags["coding-standards"] ?? env.coding_standards,
@@ -82,7 +86,7 @@ export async function taskCommand(kind, tokens, { stdinEnvelope, ignoredFlags = 
     if (flags.json) return JSON.stringify({ job_id: job.job_id, status: "queued", background: true, working_directory: job.working_directory, worktree: job.worktree, branch: job.branch }, null, 2);
     return [
       `Qwen ${job.kind} job **${job.job_id}** started in the background (${job.permission_mode}, model ${job.model}).`,
-      job.worktree ? `Worktree: ${job.worktree} (branch ${job.branch})` : `Working directory: ${job.working_directory}`,
+      job.worktree ? `Worktree: ${job.worktree} (branch ${job.branch})` : job.out_dir ? `Downloads go to: ${job.out_dir}` : `Working directory: ${job.working_directory}`,
       ...(job.warnings ?? []).map((w) => `⚠ ${w}`),
       "",
       `Progress: /qwen:status ${job.job_id} · Result: /qwen:result ${job.job_id} · Cancel: /qwen:cancel ${job.job_id}`,

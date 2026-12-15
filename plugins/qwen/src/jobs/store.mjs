@@ -177,6 +177,7 @@ export function resolveJobRef(ref, { projectId, predicate } = {}) {
     return jobs[0];
   }
   const exact = jobs.find((j) => j.job_id === ref) ?? listJobs().find((j) => j.job_id === ref);
+  if (exact && predicate && !predicate(exact)) throw new Error(`job ${exact.job_id} cannot be used for this (status: ${exact.status})${TERMINAL.has(exact.status) ? "" : "; wait for it to finish or cancel it first"}`);
   if (exact) return exact;
   const matches = jobs.filter((j) => j.job_id.startsWith(ref));
   if (matches.length === 1) return matches[0];

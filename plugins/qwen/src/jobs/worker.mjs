@@ -1,6 +1,8 @@
 // @ts-check
 // Detached worker: waits for a concurrency slot, runs the agent runtime,
 // gathers verifiable results and finalises the job record.
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { loadEffectiveConfig, checkGatewayUrl } from "../config/config.mjs";
 import { getApiKey } from "../credentials/credentials.mjs";
@@ -12,6 +14,8 @@ import { systemGuard } from "../prompts/builder.mjs";
 import { buildResult, scopeViolations } from "../results/result.mjs";
 import { snapshot, changedBetween, diffAgainst, diffStat, git, statusEntries, repoRoot, headOrEmptyTree } from "../git/git.mjs";
 import { commitJobChanges, mergeAdvice } from "../worktree/worktree.mjs";
+import { deliver, readSources } from "../web/deliver.mjs";
+import { SOURCES_FILE } from "../web/download.mjs";
 import { qwenHome } from "../utils/fs.mjs";
 import { snapshotDir, changedFiles } from "../utils/dir-snapshot.mjs";
 import { processIdentity } from "./process.mjs";
@@ -49,7 +53,12 @@ export async function runWorker(jobId) {
   let failure = null;
   const warnings = [...(job.warnings ?? [])];
   const workDir = job.working_directory;
-  const checkout = repoRoot(workDir); // git paths are relative to this, not to workDir
+  const web = job.permission_mode === "web";
+  const sourcesBefore = web ? readSources(workDir).length : 0;
+  let downloads = null;
+  const domains = job.allowed_domains ?? [];
+  let npmCache;
+  const checkout = web ? null : repoRoot(workDir); // git paths are relative to this, not to workDir
   let before = { head: null, files: {} };
   /** @type {ReturnType<typeof snapshotDir> | null} */
   let dirBefore = null;
@@ -64,7 +73,8 @@ export async function runWorker(jobId) {
     const provider = getProvider(job.runtime);
     const det = provider.detect(config);
     if (!det.available) throw new Error(`runtime unavailable: ${det.error}`);
-    const profile = buildProfile(job.permission_mode, { config, scope: job.scope, workDir, stateDir: qwenHome() });
+    if (domains.length) npmCache = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "qwen-npm-")));
+    const profile = buildProfile(job.permission_mode, { config, scope: job.scope, workDir, stateDir: qwenHome(), domains, npmCache });
     appendEvent(jobId, { type: "profile", description: profile.description });
     outcome = await provider.run({
       binary: det.path,
@@ -77,7 +87,7 @@ export async function runWorker(jobId) {
       workDir,
       profile,
       prompt: readJobFile(jobId, "prompt.md") ?? job.task,
-      appendSystemPrompt: systemGuard({ mode: job.permission_mode, scope: job.scope, workDir, allowedCommands: profile.bashCommands ?? [], localServer: !!profile.localServer }),
+      appendSystemPrompt: systemGuard({ mode: job.permission_mode, scope: job.scope, workDir, allowedCommands: profile.bashCommands ?? [], localServer: !!profile.localServer, domains }),
       effort: job.effort,
       maxTurns: job.max_turns,
       timeoutMs: job.timeout_seconds * 1000,
@@ -94,6 +104,7 @@ export async function runWorker(jobId) {
   } catch (err) {
     failure = /** @type {Error} */ (err).message;
   }
+  if (npmCache) fs.rmSync(npmCache, { recursive: true, force: true });
 
   // ---- facts from git (not from the model) --------------------------------
   let filesChanged = [];
@@ -146,6 +157,24 @@ export async function runWorker(jobId) {
     warnings.push(`could not collect git facts, the file list may be incomplete: ${/** @type {Error} */ (err).message}`);
   }
 
+  if (web) {
+    const rows = readSources(workDir).slice(sourcesBefore);
+    const saved = rows.filter((r) => !r.error);
+    filesChanged = saved.map((r) => r.file);
+    filesSource = "download log";
+    verifiable = true;
+    downloads = { folder: job.out_dir, files: saved.map(({ error, ...r }) => ({ ...r, path: path.join(workDir, r.file) })), failed: rows.filter((r) => r.error).map((r) => ({ url: r.url, error: r.error })) };
+    if (saved.length) {
+      try {
+        const placed = deliver(workDir, [...filesChanged, SOURCES_FILE], job.out_dir);
+        downloads.files.forEach((f, i) => (f.path = placed[i].path));
+      } catch (err) {
+        downloads.folder = workDir;
+        warnings.push(`the files could not be copied to ${job.out_dir} (${/** @type {Error} */ (err).message}); they are in ${workDir}`);
+      }
+    }
+  }
+
   if (job.permission_mode === "write" && !failure) {
     const violations = scopeViolations(filesChanged, job.scope ?? [], scopePrefix);
     if (violations.length) failure = `files outside the allowed scope (or protected configuration) were changed: ${violations.join(", ")}`;
@@ -175,14 +204,14 @@ export async function runWorker(jobId) {
     }
   }
 
-  return finalize(jobId, { status, failure, outcome, filesChanged, stat, gitInfo, warnings, scopePrefix, verifiable, filesSource });
+  return finalize(jobId, { status, failure, outcome, filesChanged, stat, gitInfo, warnings, scopePrefix, verifiable, filesSource, downloads });
 }
 
-async function finalize(jobId, { status, failure = null, outcome = null, filesChanged = [], stat = [], gitInfo = null, warnings = [], scopePrefix = "", verifiable = true, filesSource = "git" }) {
+async function finalize(jobId, { status, failure = null, outcome = null, filesChanged = [], stat = [], gitInfo = null, warnings = [], scopePrefix = "", verifiable = true, filesSource = "git", downloads = null }) {
   const job = readJob(jobId);
   if (TERMINAL.has(job.status) && job.result) return job;
   const final = { ...job, status };
-  const result = buildResult({ job: final, outcome, failure, filesChanged, diffStat: stat, gitInfo, warnings, scopePrefix, verifiable, filesSource });
+  const result = buildResult({ job: final, outcome, failure, filesChanged, diffStat: stat, gitInfo, warnings, scopePrefix, verifiable, filesSource, downloads });
   writeJobFile(jobId, "result.json", result);
   appendEvent(jobId, { type: "finished", status, error: failure });
   const updated = await updateJob(jobId, {

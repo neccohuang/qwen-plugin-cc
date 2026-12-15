@@ -33,7 +33,7 @@
 |---|---|---|
 | 不收集 Telemetry | Plugin 沒有任何遙測程式碼；`security.telemetry` 只能為 `false`；Runtime 設定 `DISABLE_TELEMETRY=1`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` | `config.mjs` `validateConfig`；`claude-code.mjs` `buildInvocation` |
 | 不收集 Analytics | 同上；`DISABLE_ERROR_REPORTING=1`、`DISABLE_AUTOUPDATER=1` | 同上 |
-| 不將程式碼上傳至額外第三方服務 | Plugin 只連線使用者設定的 Gateway；Runtime 的 `WebFetch`/`WebSearch` 被拒絕；sandbox 封鎖網路（`allowedNetworkDomains` 預設空） | `profiles.mjs` |
+| 不將程式碼上傳至額外第三方服務 | Plugin 只連線使用者設定的 Gateway；Runtime 的 `WebFetch`/`WebSearch` 被拒絕；sandbox 封鎖網路（`allowedNetworkDomains` 預設空）。例外是 `research` 任務，見第 3.1 節 | `profiles.mjs` |
 | 不提供隱藏的遠端控制 | 沒有任何 listener、daemon 或輪詢遠端；worker 只讀本機檔案 | 全部程式碼 |
 | 不使用外部 SaaS 管理任務 | Job 狀態只存於本機 `~/.config/qwen-plugin/jobs/` | `store.mjs` |
 | 不依賴開發者的雲端伺服器 | 無任何硬編碼端點；Gateway URL 由使用者設定 | `config.mjs` |
@@ -58,6 +58,34 @@
 | 寫入任務須使用者授權及明確範圍 | 預設權限模式 `read-only`；寫入需 `--write`（或 envelope `permission_mode: "write"`）；`--scope` 以 `Edit(glob)`/`Write(glob)` 規則與 Bash sandbox `denyWrite` 強制，並在事後檢查；沒有 scope 時限制於工作目錄 | `launcher.mjs`、`profiles.mjs` |
 | 結果回傳模式（完整 / 摘要 / 本地保留） | `results.returnMode` 與 `--return-mode full\|summary\|local` | `cli/render.mjs` |
 | 不得宣稱完全離線 | 文件明確說明（見第 5 節） | `README.md` |
+
+### 3.1 `/qwen:research` 的網路存取
+
+唯一能上網的任務類型。原則是**能上網的任務看不到專案，看得到專案的任務不能上網**。
+
+| 風險 | 控制措施 |
+|---|---|
+| 網頁內的惡意指令誘導外洩程式碼 | 在獨立資料夾執行，`--restricted` 把 Read/Glob/Grep 限制在該資料夾；沒有 Bash、Edit、Write；Prompt 不含專案路徑；不能把專案任務續接成可上網的任務 |
+| 連到本機、內部網路或雲端 metadata | 只允許公開 IP；DNS 結果在連線當下檢查並直接使用，每次 redirect 重新檢查（`net-guard.mjs`） |
+| 惡意檔案 | 只存檔，不開啟、不解壓、不執行；權限 `0600`；macOS 加上隔離標記；不覆蓋既有檔案；會被工具自動讀取的檔名（如 `CLAUDE.md`、`package.json`）加上 `downloaded-` |
+| 塞滿磁碟或記憶體 | 單檔 100 MB、每次執行 1 GB 與 200 個檔案；以解壓縮後大小計算 |
+| API Key 外洩 | 下載工具拿不到 Key；不送 cookie 或認證資訊 |
+
+剩餘風險：對方網站會看到您的 IP 與網址；任務描述的內容理論上可能被帶進網址，請勿在描述中放機密。不使用 Claude Code 內建的 WebFetch。下載工具不支援 HTTP proxy，也無法讀取需要 JavaScript 或登入的頁面。
+
+### 3.2 `--allow-domain`：單一任務的網域許可
+
+這是「看得到專案的任務不能上網」的例外，所以必須由坐在電腦前的人同意。
+
+- 由 Plugin 以 `/usr/bin/osascript` 顯示原生視窗，不經過對話，也不依賴 Claude Code 的權限模式。預設按鈕是不允許；120 秒沒有回應視為不同意；無法顯示視窗時拒絕執行。
+- 只接受完整的公開主機名稱，不接受萬用字元、IP 或本機名稱；每個任務最多 5 個。
+- 許可記在 Job 的 `allowed_domains`，只加進該 Job 的 sandbox，不改設定，續接時不沿用。需要 `runtime.sandbox=true`。
+- 允許 `registry.npmjs.org` 時，開放 `npm install --ignore-scripts`，並使用任務專屬的暫存快取。
+- 剩餘風險：獲准的網站可能收到專案內容。網域層級的許可無法判斷傳送了什麼。
+
+### 3.3 被 git 忽略的機密檔
+
+對它們的修改不會出現在 diff，也無法用 git 還原，因此 `.env*`（範本除外）、`*.pem`、`*.key`、`id_*`、`credentials*` 等既有檔案，會同時以工具規則與 sandbox 拒絕寫入；`--scope` 直接寫出檔名時除外。整個被忽略的資料夾內的檔案不會逐一檢查。讀取不受限制，內容可能送到您的 Gateway。
 
 ## 4. Git 安全
 

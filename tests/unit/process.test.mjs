@@ -86,13 +86,14 @@ describe("terminateVerified", () => {
 
   test("escalates to SIGKILL when SIGTERM is ignored", async () => {
     const marker = `qwen-test-stubborn-${randomBytes(6).toString("hex")}`;
-    const child = spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{}); setInterval(()=>{},1000)", marker], { detached: true, stdio: "ignore" });
+    const child = spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{}); setInterval(()=>{},1000); console.log('ready')", marker], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    const ready = new Promise((r) => child.stdout.once("data", r));
     children.push(child);
     const id = await waitFor(() => {
       const i = processIdentity(child.pid);
       return i && i.command.includes(marker) ? i : null;
     });
-    await sleep(150); // let the SIGTERM handler install
+    await ready; // the SIGTERM handler is installed
     const exited = new Promise((r) => child.once("exit", (code, signal) => r(signal)));
     const r = await terminateVerified({ pid: child.pid, started: id.started, marker }, { graceMs: 400 });
     assert.equal(r.delivered, true);

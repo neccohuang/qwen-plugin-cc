@@ -43,4 +43,4 @@ The last line is either `✅ Setup complete…` or `NEEDS: <items>`.
 
 ## Step 3 — finish
 
-Present the final setup output as-is. When setup is complete, suggest `/qwen:doctor` to verify SSE streaming, tool calling and the end-to-end agent run against the real gateway.
+Present the final setup output as-is. The user cannot see the Bash output (the terminal collapses it), so copy it into your reply. When setup is complete, suggest `/qwen:doctor` to verify SSE streaming, tool calling and the end-to-end agent run against the real gateway.

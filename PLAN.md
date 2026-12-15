@@ -43,6 +43,8 @@
 | `/qwen:setup` | 🧪 mock-tested | 要求 URL + Token，不使用 `/login` |
 | `/qwen:doctor` | 🧪 mock-tested | |
 | `/qwen:models`、`/qwen:model` | 🧪 mock-tested | |
+| `/qwen:research`（讀網頁、下載檔案；無搜尋） | 🧪 mock-tested，另以真實 Gateway 實測一次 | `src/web/`、`scripts/web-tools-server.mjs` |
+| `--allow-domain` 單一任務網域許可 | 🧪 mock-tested；按下「允許」的流程未實測 | `src/permissions/domain-approval.mjs` |
 | `/qwen:task`、`/qwen:implement`、`/qwen:fix`、`/qwen:test`、`/qwen:rescue` | 🧪 mock-tested | `src/commands/tasks.mjs`、`src/jobs/launcher.mjs` |
 | `/qwen:review`、`/qwen:adversarial-review`（強制唯讀） | 🧪 mock-tested | 唯讀 profile 只存在 Read/Glob/Grep 工具 |
 | `/qwen:config`、`/qwen:help` | 🧪 單元測試 | |
@@ -50,7 +52,7 @@
 | 結構化任務結果（事實來自 git 與工具事件） | 🧪 mock-tested | `src/results/result.mjs`、`src/jobs/worker.mjs` |
 | 回傳模式 full / summary / local | ✅ done（真實） | `src/cli/render.mjs`；專案設定只能更嚴格 |
 | 遞迴防護 | ✅ done（Mock） | `QWEN_PLUGIN_DEPTH` + 隔離的 `CLAUDE_CONFIG_DIR` + `Bash(claude *)` deny |
-| 單元 / 整合測試 | ✅ done | 287 個單元測試、22 個整合測試全數通過（2026-12-15） |
+| 單元 / 整合測試 | ✅ done | 309 個單元測試、27 個整合測試全數通過（2026-12-15） |
 | 安裝及使用文件 | ✅ done | `README.md`、`docs/*.md` |
 
 ## Phase 2：背景任務及 Worktree

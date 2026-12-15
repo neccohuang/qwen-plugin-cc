@@ -2,7 +2,24 @@
 
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [Semantic Versioning](https://semver.org/)。
 
-## [0.1.0] - 未發佈（Unreleased）
+## [0.2.0] - 2026-12-15
+
+### 新增
+
+- `/qwen:research`：讀取公開網頁、歸納、依描述下載圖片與檔案，包含 CSS 背景圖；可一次下載整頁圖片。附來源清單 `sources.csv`。與專案隔離，見 `docs/SECURITY.md` 3.1。
+- `--allow-domain`：讓單一寫入任務連到指定網站，由原生視窗徵求同意。結果會列出被擋下的網站（`blocked_domains`）。
+- README 新增「安全與權限」。
+
+### 修正
+
+- 超過 64 KB 的輸出在 pipe 中被截斷。
+- `/qwen:resume --job-id` 可以續接仍在執行的任務。
+- 寫入任務可以修改被 git 忽略的機密檔（如 `.env`）而不被發現；現在拒絕寫入。
+- 續接寫入任務時會沿用寫入權限但沒有說明；現在會顯示提示，可用 `--read-only` 取消。
+- 各指令要求主 Agent 把結果貼進回覆，因為終端機會收合 Bash 輸出。
+- 任務完成後計時器未清除，背景 worker 可能多停留 2 分鐘。
+
+## [0.1.0] - 2026-12-15
 
 首個版本。核心流程已於 2026-12-15 以真實 Gateway + `qwen4:35b-a3b`（macOS、Claude Code 2.1.347） 實測；未驗證項目見 `README.md`。
 

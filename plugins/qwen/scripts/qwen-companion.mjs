@@ -27,6 +27,7 @@ Delegate work (runs a separate agent on your gateway)
 - /qwen:fix --write <text>          fix a bug
 - /qwen:test [--write] <text>       write and/or run tests
 - /qwen:rescue [--write] <text>     deep investigation of a hard problem
+- /qwen:research [--out <folder>] <text with URLs>   read web pages, summarise them, download the images/files you describe (no access to your project)
 - /qwen:review [--base <ref>] [focus]          read-only review of uncommitted changes (or a branch)
 - /qwen:adversarial-review [--base <ref>] [focus]  read-only adversarial code/architecture review
 
@@ -41,10 +42,11 @@ Flags for task commands (must come BEFORE the description)
   --worktree                   run in a new git worktree + branch (parallel-safe); with uncommitted changes add
                                --include-uncommitted or --exclude-uncommitted
   --worktree-path <path>       use an existing worktree of this repo
+  --allow-domain <host>        let this one write job reach a site (repeatable); a dialog asks the user first
   --model <id>   --timeout <seconds>   --max-turns <n>   --effort auto|low|medium|high   --scope <glob> (repeatable)   --return-mode full|summary|local   --json
 `;
 
-const TEXT_COMMANDS = new Set(["task", "implement", "fix", "rescue", "test", "review", "adversarial-review", "resume"]);
+const TEXT_COMMANDS = new Set(["task", "implement", "fix", "rescue", "test", "review", "adversarial-review", "research", "resume"]);
 
 async function readStdin() {
   if (process.stdin.isTTY) return "";
@@ -100,6 +102,7 @@ async function main(argv) {
     case "test":
     case "review":
     case "adversarial-review":
+    case "research":
     case "resume":
       return (await import("../src/commands/tasks.mjs")).taskCommand(envelope?.kind && command === "task" ? envelope.kind : command, rest, { stdinEnvelope: envelope, ignoredFlags });
     case "status":
@@ -120,16 +123,19 @@ async function main(argv) {
   }
 }
 
+/** Exit only after the text has left the process: pipes hold 64 KB and drop the rest. */
+function printAndExit(/** @type {string} */ text, /** @type {number} */ code) {
+  if (!text) process.exit(code);
+  process.stdout.on("error", () => process.exit(code)); // reader went away
+  process.stdout.write(redact(text) + "\n", () => process.exit(code));
+}
+
 main(process.argv.slice(2)).then(
-  (out) => {
-    if (out) process.stdout.write(redact(String(out)) + "\n");
-    // Detached workers may leave handles (timers) — exit explicitly.
-    process.exit(0);
-  },
+  // Detached workers may leave handles (timers) — exit explicitly.
+  (out) => printAndExit(out ? String(out) : "", 0),
   (err) => {
     const msg = err instanceof Error ? err.message : String(err);
-    process.stdout.write(redact(`Error: ${msg}`) + "\n");
     if (process.env.QWEN_DEBUG && err?.stack) fs.writeSync(2, redact(err.stack) + "\n");
-    process.exit(1);
+    printAndExit(`Error: ${msg}`, 1);
   }
 );

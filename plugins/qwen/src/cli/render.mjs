@@ -14,6 +14,10 @@ export function fmtDuration(ms) {
   return m < 60 ? `${m}m${s % 60}s` : `${Math.floor(m / 60)}h${m % 60}m`;
 }
 
+function fmtBytes(/** @type {number} */ n) {
+  return n < 1000 ? `${n} B` : n < 1e6 ? `${(n / 1e3).toFixed(1)} KB` : `${(n / 1e6).toFixed(1)} MB`;
+}
+
 export function jobElapsed(job) {
   const start = Date.parse(job.started_at ?? job.created_at);
   const end = job.finished_at ? Date.parse(job.finished_at) : Date.now();
@@ -51,7 +55,7 @@ export function renderResult(job, result, { returnMode, maxChars = 20000, diff =
   L.push("");
   L.push(`- kind: ${job.kind} · model: ${job.model} · permission: ${job.permission_mode} · duration: ${jobElapsed(job)} · turns: ${result?.session?.num_turns ?? "-"}`);
   if (job.worktree) L.push(`- worktree: ${job.worktree} (branch ${job.branch})`);
-  else L.push(`- working directory: ${job.working_directory}`);
+  else if (job.permission_mode !== "web") L.push(`- working directory: ${job.working_directory}`);
   if (result?.error) L.push(`- error: ${mode === "local" ? "(details kept local)" : result.error}`);
   const localPath = path.join(jobDir(job.job_id), "result.json");
 
@@ -62,7 +66,16 @@ export function renderResult(job, result, { returnMode, maxChars = 20000, diff =
     return L.join("\n");
   }
 
-  if (result?.files_changed?.length) {
+  if (job.permission_mode === "web") {
+    const d = result?.downloads;
+    L.push("", "### Downloaded files (from the download log, verified)");
+    if (d?.files.length) {
+      L.push(`Folder: ${d.folder}`, "");
+      for (const f of d.files.slice(0, 50)) L.push(`- ${path.basename(f.path)} (${fmtBytes(f.bytes)}, ${f.type || "unknown type"}) ← ${f.url}`);
+      if (d.files.length > 50) L.push(`- … ${d.files.length - 50} more, listed in sources.csv`);
+    } else L.push("- none");
+    for (const f of (d?.failed ?? []).slice(0, 20)) L.push(`- ❌ ${f.url}: ${f.error}`);
+  } else if (result?.files_changed?.length) {
     L.push("", `### Files changed (from ${result.files_source ?? "git"}${result.files_verified === false ? ", may be incomplete" : ", verified"})`);
     for (const f of result.files_changed) L.push(`- ${f.path}${f.added !== null ? ` (+${f.added}/-${f.removed})` : ""}`);
   } else if (job.permission_mode === "write") {
@@ -70,8 +83,9 @@ export function renderResult(job, result, { returnMode, maxChars = 20000, diff =
   }
   if (result?.out_of_scope_files?.length) L.push("", `⚠ outside allowed scope: ${result.out_of_scope_files.join(", ")}`);
 
-  L.push("", "### Tests (from actual command output)");
-  if (result?.tests?.executed) {
+  if (job.permission_mode !== "web") L.push("", "### Tests (from actual command output)");
+  if (job.permission_mode === "web") {} // no commands in research jobs
+  else if (result?.tests?.executed) {
     for (const t of result.tests.runs) L.push(`- \`${t.command}\` → ${t.interrupted ? "interrupted, result unknown" : t.exit_code === null ? "exit status unknown" : `exit ${t.exit_code}`}${t.passed !== null || t.failed !== null ? ` (passed ${t.passed ?? "?"}, failed ${t.failed ?? "?"})` : ""}`);
   } else L.push("- no test command was executed");
 
@@ -108,7 +122,7 @@ export function renderResult(job, result, { returnMode, maxChars = 20000, diff =
     L.push("<qwen-output>", truncate(result?.final_text, maxChars), "</qwen-output>");
     if (diff) L.push("", "### Diff", "```diff", truncate(diff, maxChars), "```");
   }
-  L.push("", `review_required: true — check the changes before merging or relying on them.`);
+  L.push("", job.permission_mode === "web" ? "review_required: true — check the sources before relying on the answer, and the licence before publishing downloaded files." : `review_required: true — check the changes before merging or relying on them.`);
   return L.join("\n");
 }
 

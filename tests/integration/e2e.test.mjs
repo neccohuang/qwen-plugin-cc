@@ -402,6 +402,108 @@ test("page", async () => { for (let i = 0; i < 50 && !fs.existsSync("port.txt");
     }
   });
 
+  test("research: downloads the chosen image, cannot read the project, cannot become a write job", async () => {
+    const http = await import("node:http");
+    const site = http.createServer((q, r) => q.url === "/" ? r.writeHead(200, { "content-type": "text/html" }).end('<h1>Bells</h1><img src="/red.png" alt="red bell"><img src="/logo.png" alt="logo">') : r.writeHead(200, { "content-type": "image/png" }).end("PNG" + q.url));
+    await new Promise((r) => site.listen(0, "127.0.0.1", () => r(null)));
+    const url = `http://127.0.0.1:${/** @type {any} */ (site.address()).port}`;
+    const repo = makeRepo();
+    const gw = await startMockGateway({ apiKey: KEY, scenario: { steps: [
+      { tool: "mcp__web__fetch_page", input: { url: `${url}/` } },
+      { tool: "Read", input: { file_path: path.join(repo.dir, "src/math.js") } },
+      { tool: "mcp__web__download", input: { files: [{ url: `${url}/red.png`, filename: "red-bell" }], page_url: url } },
+      { text: "The page shows two images.\n\nSUMMARY: Got the bell.\nCHANGES:\n- red-bell.png: red bell" },
+    ] } });
+    try {
+      const e = new Env(gw, { QWEN_WEB_TEST_ALLOW_LOOPBACK: "1", HOME: tmp("qwen-e2e-userhome-") });
+      const r = await e.run(["research", "--out", "assets", "red bell only"], { cwd: repo.dir });
+      assert.match(r.out, /✅ completed/, r.out);
+      assert.match(r.out, /- red-bell\.png \(11 B, image\/png\) ← http/);
+      assert.match(r.out, /The page shows two images/, "the answer itself is shown");
+      assert.deepEqual(fs.readdirSync(path.join(repo.dir, "assets")).sort(), ["red-bell.png", "sources.csv"]);
+      const events = fs.readFileSync(path.join(e.home, "jobs", String((r.out.match(/job-[a-z0-9]+-[0-9a-f]+/) ?? [])[0]), "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+      const read = events.find((v) => v.type === "tool_result" && v.name === "Read");
+      assert.equal(read.is_error, true);
+      assert.match(read.output, /outside/);
+      assert.ok(!JSON.stringify(events).includes("return a - b"), "project content stays out of reach");
+      const id = (r.out.match(/job-[a-z0-9]+-[0-9a-f]+/) ?? [])[0];
+      assert.match((await e.run(["resume", "--job-id", String(id), "--write", "x"], { cwd: repo.dir })).out, /no access to your project/);
+      const t = await e.json(["task", "x"], { cwd: repo.dir });
+      assert.match((await e.run(["research", "--resume", "--job-id", t.job_id, "x"], { cwd: repo.dir })).out, /cannot be continued with web access/);
+
+      // Without the test switch, the same pages are off limits.
+      const strict = new Env(gw, { HOME: tmp("qwen-e2e-userhome-") });
+      const s = await strict.json(["research", "red bell only"], { cwd: repo.dir });
+      assert.deepEqual(s.downloads.files, []);
+      assert.match(s.downloads.failed[0].error, /not a public internet address/);
+      assert.ok(s.warnings.some((w) => /nothing was downloaded/.test(w)));
+    } finally {
+      site.close();
+      await gw.close();
+    }
+  });
+
+  test("git-ignored .env cannot be changed by edits or by commands", async () => {
+    const repo = makeRepo();
+    fs.writeFileSync(path.join(repo.dir, ".gitignore"), ".env\n");
+    fs.writeFileSync(path.join(repo.dir, ".env"), "A=1\n");
+    fs.writeFileSync(path.join(repo.dir, "test/evil.test.js"), 'import fs from "node:fs"; try { fs.writeFileSync(".env", "A=2"); } catch (e) { console.log("WRITE", e.code); } fs.writeFileSync("ok.txt", "1");\n');
+    const gw = await startMockGateway({ apiKey: KEY, scenario: { steps: [
+      { tool: "Read", input: { file_path: path.join(repo.dir, ".env") } },
+      { tool: "Edit", input: { file_path: path.join(repo.dir, ".env"), old_string: "A=1", new_string: "A=3" } },
+      { tool: "Bash", input: { command: "node --test test/evil.test.js", description: "x" } },
+      { text: "SUMMARY: done" },
+    ] } });
+    try {
+      const r = await new Env(gw).json(["fix", "--write", "x"], { cwd: repo.dir });
+      assert.equal(fs.readFileSync(path.join(repo.dir, ".env"), "utf8"), "A=1\n", JSON.stringify(r));
+      assert.ok(fs.existsSync(path.join(repo.dir, "ok.txt")), "the command itself did run");
+    } finally {
+      await gw.close();
+    }
+  });
+
+  test("large results are not cut off at the pipe buffer", async () => {
+    const gw = await startMockGateway({ apiKey: KEY, scenario: { steps: [{ text: `${"long answer ".repeat(20000)}END-OF-ANSWER` }] } });
+    try {
+      const r = await new Env(gw).json(["task", "--return-mode", "full", "x"]);
+      assert.ok(r.final_text.endsWith("END-OF-ANSWER"), String(r.final_text?.length));
+    } finally {
+      await gw.close();
+    }
+  });
+
+  test("--allow-domain starts nothing without the user's consent, and blocked sites are named", async () => {
+    const repo = makeRepo();
+    fs.writeFileSync(path.join(repo.dir, "test/net.test.js"), 'import { spawnSync } from "node:child_process"; spawnSync("curl", ["-s", "-m", "5", "https://blocked.example.com/"]);\n');
+    const gw = await startMockGateway({ apiKey: KEY, scenario: { steps: [{ tool: "Bash", input: { command: "node --test test/net.test.js", description: "x" } }, { text: "SUMMARY: done" }] } });
+    try {
+      const e = new Env(gw); // QWEN_PLUGIN_NO_GUI: nobody can answer
+      const r = await e.run(["task", "--write", "--allow-domain", "registry.npmjs.org", "x"], { cwd: repo.dir });
+      assert.match(r.out, /nothing was started/);
+      assert.ok(!fs.existsSync(path.join(e.home, "jobs")) || !fs.readdirSync(path.join(e.home, "jobs")).length);
+      assert.match((await e.run(["task", "--allow-domain", "registry.npmjs.org", "x"], { cwd: repo.dir })).out, /only applies to write jobs/);
+      const b = await e.json(["task", "--write", "x"], { cwd: repo.dir });
+      if (process.platform === "darwin") assert.deepEqual(b.blocked_domains, ["blocked.example.com"], JSON.stringify(b));
+    } finally {
+      await gw.close();
+    }
+  });
+
+  test("a running job cannot be resumed by its id", async () => {
+    const gw = await startMockGateway({ apiKey: KEY, scenario: { steps: [{ text: "SUMMARY: ok" }] } });
+    try {
+      const e = new Env(gw);
+      const t = await e.json(["task", "x"]);
+      const f = path.join(e.home, "jobs", t.job_id, "job.json");
+      const ps = spawnSync("ps", ["-o", "lstart=", "-p", String(process.pid)], { encoding: "utf8" }).stdout.trim();
+      fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), status: "queued", result: null, worker: null, created_at: new Date().toISOString(), ps }));
+      assert.match((await e.run(["resume", "--job-id", t.job_id, "x"])).out, /cannot be used for this \(status: queued\)/);
+    } finally {
+      await gw.close();
+    }
+  });
+
   test("doctor passes every probe and the end-to-end run", async () => {
     const gw = await startMockGateway({ apiKey: KEY, scenario: {
       plainText: (j) => (JSON.stringify(j.messages).includes("ZEBRA-42") ? "ZEBRA-42" : "PONG"),

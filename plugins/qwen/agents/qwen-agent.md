@@ -28,11 +28,13 @@ QWEN_ENVELOPE_EOF
 | field | meaning |
 |---|---|
 | `task` (required) | the full task description, verbatim from the request where possible |
-| `kind` | `task` (default), `implement`, `fix`, `test`, `rescue`, `review`, `adversarial-review` |
+| `kind` | `task` (default), `implement`, `fix`, `test`, `rescue`, `review`, `adversarial-review`, `research` (reads the web pages given as URLs in `task` and downloads the files described there; has no access to the project, so never put project code or private data in `task`; no web search) |
 | `permission_mode` | `read-only` (default) or `write`. Use `write` only if the request asks Qwen to change files |
 | `worktree` | `true` to run in a new isolated git worktree + branch (recommended for writes in parallel with other agents), or a path of an existing worktree |
 | `include_uncommitted` | `true`/`false`, only when the requester said whether the new worktree should include uncommitted changes |
 | `allowed_file_scope` | array of relative globs Qwen may edit, e.g. `["src/admin/**", "tests/admin/**"]` — enforced by permission rules |
+| `out` | only for `research`: folder for the downloads, e.g. `assets/images` |
+| `allow_domains` | array of exact host names a `write` job may reach, e.g. `["registry.npmjs.org"]`, only if the requester asked for it. A dialog asks the user; if they refuse, report that and stop |
 | `coding_standards` | string |
 | `architecture_constraints` | string |
 | `acceptance_criteria` | array of strings |

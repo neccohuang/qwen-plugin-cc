@@ -1,12 +1,20 @@
 ---
 name: qwen-delegation
-description: How the main agent delegates work to the Qwen coding agent and coordinates it (scoping, worktrees, polling, reviewing, requesting fixes, merging decisions). Use when splitting work between agents where Qwen takes part, or when managing Qwen jobs.
+description: How the main agent delegates work to the Qwen coding agent and coordinates it (scoping, worktrees, polling, reviewing, requesting fixes, merging decisions). Use when splitting work between agents where Qwen takes part, when managing Qwen jobs, or when the user asks Qwen to read, summarise or download from web pages (e.g. "qwen 幫我下載這頁的圖片").
 user-invocable: false
 ---
 
 # Delegating to Qwen
 
 Qwen runs as an independent coding agent (separate process, separate model on the user's gateway). It does not share your context: give it everything it needs in the envelope.
+
+## Web pages and downloads
+
+When the user asks Qwen to read, summarise or download something from a web page, use `kind: "research"` with the URLs and the user's description in `task`, and `out` for the target folder (for example `{"kind":"research","task":"下載這頁所有圖片與背景 https://…","out":"assets/images"}`). It has no access to the project, so never put project code in `task`. Qwen cannot search the web: find the URLs first if the user gave none.
+
+## Network access for a write job
+
+Write jobs have no network. If one really needs a site, such as `registry.npmjs.org` to install a package, pass `allow_domains`. The plugin then asks the user in its own dialog. Do not work around a refusal, and do not change `security.allowedNetworkDomains` yourself.
 
 ## 1. Delegate
 

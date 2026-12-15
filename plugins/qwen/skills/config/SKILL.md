@@ -19,4 +19,4 @@ Rules for running it:
 - If any line of the arguments equals the heredoc delimiter, pick a different random delimiter; otherwise the rest of the text would run as shell commands.
 - Put the raw arguments between the heredoc markers exactly as given. Never move them onto the command line, never add quotes, never expand or rewrite them — the companion splits them itself without a shell.
 
-Present the output as-is. Never put an API key or token into a config value; keys are only entered through /qwen:setup.
+Present the output as-is. The user cannot see the Bash output (the terminal collapses it), so copy it into your reply. Never put an API key or token into a config value; keys are only entered through /qwen:setup.

@@ -13,12 +13,14 @@ import { getProvider } from "../runtime/index.mjs";
 import { repoRoot, projectId as computeProjectId, currentBranch, headCommit } from "../git/git.mjs";
 import { collectReviewContext } from "../git/review-context.mjs";
 import { createJobWorktree, useExistingWorktree } from "../worktree/worktree.mjs";
+import { researchDir, resolveOutDir, defaultOutDir } from "../web/deliver.mjs";
+import { askForDomains, checkDomains } from "../permissions/domain-approval.mjs";
 import { validateScope } from "../permissions/profiles.mjs";
 import { buildTaskPrompt } from "../prompts/builder.mjs";
 import { createJob, newJobId, writeJobFile, listJobs, ACTIVE, resolveJobRef, reconcile, jobDir, withStoreLock } from "./store.mjs";
 
 export const READ_ONLY_KINDS = new Set(["review", "adversarial-review"]);
-export const KINDS = new Set(["task", "implement", "fix", "rescue", "test", "review", "adversarial-review"]);
+export const KINDS = new Set(["task", "implement", "fix", "rescue", "test", "review", "adversarial-review", "research"]);
 
 export class UserError extends Error {}
 
@@ -45,12 +47,12 @@ export function effortFor(kind, effort) {
  *  write?: boolean, readOnly?: boolean, model?: string,
  *  worktree?: boolean, worktreePath?: string, uncommitted?: "include"|"exclude",
  *  timeoutSeconds?: number, maxTurns?: number, effort?: string, scope?: string[], base?: string,
- *  resume?: string, returnMode?: string,
+ *  out?: string, allowDomains?: string[], resume?: string, returnMode?: string,
  *  codingStandards?: string, architectureConstraints?: string, acceptanceCriteria?: string[]|string, testRequirements?: string[]|string,
  *  parentSessionId?: string|null, extraWarnings?: string[],
  * }} req
  */
-export async function prepareJob(req) {
+export async function prepareJob(req, { ask = askForDomains } = {}) {
   assertNotNested();
   if (!KINDS.has(req.kind)) throw new UserError(`unknown task kind: ${req.kind}`);
   await reconcile();
@@ -75,10 +77,32 @@ export async function prepareJob(req) {
   let mode = prev?.permission_mode ?? config.security.defaultPermissionMode;
   if (req.write) mode = "write";
   if (req.readOnly) mode = "read-only";
+  // Web access stays with research jobs, and research jobs never reach the project.
+  const web = prev ? prev.permission_mode === "web" : req.kind === "research";
+  if (req.kind === "research" && !web) throw new UserError(`job ${prev.job_id} worked on your project and cannot be continued with web access; start a new /qwen:research`);
+  if (web) {
+    if (req.write || req.worktree || req.worktreePath || req.scope?.length || req.base) throw new UserError("research jobs have no access to your project: --write, --worktree, --scope and --base do not apply. Use --out <folder> to choose where downloads go.");
+    if (READ_ONLY_KINDS.has(req.kind)) throw new UserError("a research job cannot be continued as a review");
+    mode = "web";
+    req = { ...req, kind: "research" };
+  } else if (req.out) throw new UserError("--out only applies to /qwen:research");
+  let outDir = null;
   if (READ_ONLY_KINDS.has(req.kind)) {
     if (req.write) throw new UserError(`/qwen:${req.kind} is always read-only; --write is not allowed`);
     mode = "read-only";
   }
+
+  let domains = /** @type {string[]} */ ([]);
+  if (req.allowDomains?.length) {
+    if (mode !== "write") throw new UserError(web ? "research jobs already have web access; --allow-domain does not apply" : "--allow-domain only applies to write jobs; read-only jobs run no commands");
+    if (!config.runtime.sandbox) throw new UserError("--allow-domain needs the sandbox (runtime.sandbox=true)");
+    try {
+      domains = checkDomains(req.allowDomains);
+    } catch (err) {
+      throw new UserError(/** @type {Error} */ (err).message);
+    }
+  }
+  if (prev && mode === "write" && !req.write) warnings.push(`continues with the write access given to ${prev.job_id}; use --read-only to only ask questions`);
 
   // ---- gateway / runtime / credentials preflight ---------------------------
   if (!config.gateway.baseUrl) throw new UserError("the gateway is not configured. Run /qwen:setup first.");
@@ -103,11 +127,28 @@ export async function prepareJob(req) {
     if (e) throw new UserError(e);
   }
 
+  // Asked before anything is created. A resumed job has to ask again.
+  if (domains.length) {
+    const answer = ask({ domains, kind: req.kind, workDir: prev?.working_directory ?? cwd });
+    if (answer === "unavailable") throw new UserError(`no dialog could be opened to ask for access to ${domains.join(", ")}, so nothing was started. Without a desktop, you can allow domains permanently yourself: /qwen:config set security.allowedNetworkDomains '["${domains[0]}"]'`);
+    if (answer !== "allowed") throw new UserError(`access to ${domains.join(", ")} was not allowed, so nothing was started`);
+    warnings.push(`you allowed network access to ${domains.join(", ")} for this job`);
+  }
+
   const jobId = newJobId();
   const projectId = computeProjectId(root);
 
   // ---- working directory / worktree --------------------------------------
   let workDir = cwd;
+  if (web) {
+    try {
+      outDir = req.out ? resolveOutDir(req.out, { cwd, root }) : prev?.out_dir ?? defaultOutDir(jobId);
+    } catch (err) {
+      throw new UserError(/** @type {Error} */ (err).message);
+    }
+    if (!req.task.trim()) throw new UserError("missing task description");
+    if (!prev) workDir = researchDir(jobId);
+  }
   let wt = null;
   let owned = false; // created by the plugin -> may be auto-committed / cleaned up
   if (prev) {
@@ -197,12 +238,15 @@ export async function prepareJob(req) {
     base_commit: wt?.baseCommit ?? headCommit(workDir),
     included_uncommitted: wt?.includedUncommitted ?? 0,
     permission_mode: mode,
+    out_dir: outDir,
+    allowed_domains: domains,
     scope,
     runtime: provider.name,
     timeout_seconds: req.timeoutSeconds ?? config.runtime.timeoutSeconds,
     max_turns: req.maxTurns ?? config.runtime.maxTurns,
     effort: effortFor(req.kind, req.effort ?? config.runtime.effort),
-    return_mode: req.returnMode ?? config.results.returnMode,
+    // A research answer is the result itself; a one-line summary would lose it.
+    return_mode: req.returnMode ?? (web && config.results.returnMode === "summary" ? "full" : config.results.returnMode),
     warnings,
     });
   });

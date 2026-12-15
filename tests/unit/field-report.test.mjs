@@ -147,6 +147,7 @@ describe("test evidence from the event stream", () => {
     assert.equal(r.tests.runs.length, 2);
     assert.equal(r.tests.last_run_succeeded, null);
     assert.ok(r.warnings.some((w) => /background/.test(w)));
+    assert.ok(!process.getActiveResourcesInfo().includes("Timeout"), "no timer may outlive the run");
   });
   test("a test call without any result is unknown", async () => {
     const r = await play([...pass, use("b", "Bash", { command: "npm test" }), end]);

@@ -35,7 +35,7 @@ function changeState(job, filesChanged, verifiable) {
   return verifiable ? "none" : "unknown";
 }
 
-export function buildResult({ job, outcome, failure, filesChanged, diffStat, gitInfo, warnings = [], scopePrefix = "", verifiable = true, filesSource = "git" }) {
+export function buildResult({ job, outcome, failure, filesChanged, diffStat, gitInfo, warnings = [], scopePrefix = "", verifiable = true, filesSource = "git", downloads = null }) {
   const report = parseReport(outcome?.finalText);
   const scope = job.scope ?? [];
   const outOfScope = scopeViolations(filesChanged, scope, scopePrefix);
@@ -56,6 +56,9 @@ export function buildResult({ job, outcome, failure, filesChanged, diffStat, git
   if (lastRun?.interrupted) w.push("the last test command was cut off or left running in the background; its result is unknown");
   const cut = (outcome?.responses ?? []).filter((r) => !r.stop_reason).length;
   if (cut) w.push(`the gateway cut off ${cut} model response(s) before they finished (the model server may have restarted or run out of memory); the runtime retried on the same gateway`);
+  if (downloads?.failed.length) w.push(`${downloads.failed.length} download(s) failed`);
+  if (downloads && !downloads.files.length && report.changes.length) w.push("the agent's report lists files, but nothing was downloaded");
+  if (outcome?.blockedDomains?.length) w.push(`commands tried to reach blocked site(s): ${outcome.blockedDomains.join(", ")}. If you trust them, run the task again with --allow-domain <site>; you will be asked to confirm`);
   if (outcome?.apiRetries) w.push(`the gateway connection was interrupted or failed ${outcome.apiRetries} time(s) during the run and the request was retried on the same gateway`);
   if (outcome?.permissionDenials?.length) w.push(`${outcome.permissionDenials.length} tool call(s) were denied by the permission policy`);
 
@@ -70,6 +73,7 @@ export function buildResult({ job, outcome, failure, filesChanged, diffStat, git
     findings: report.findings,
     error: failure ?? null,
     files_changed: filesChanged.map((p) => ({ path: p, added: statMap.get(p)?.added ?? null, removed: statMap.get(p)?.removed ?? null })),
+    ...(downloads ? { downloads } : {}),
     change_state: changeState(job, filesChanged, verifiable),
     files_verified: verifiable,
     files_source: filesSource,
@@ -84,6 +88,7 @@ export function buildResult({ job, outcome, failure, filesChanged, diffStat, git
       last_run_succeeded: !last || (last.exit_code === null && last.failed === null) ? null : last.exit_code === null ? last.failed === 0 && (last.passed ?? 0) > 0 : last.exit_code === 0,
     },
     git: gitInfo,
+    blocked_domains: outcome?.blockedDomains ?? [],
     permission_denials: outcome?.permissionDenials ?? [],
     warnings: w,
     remaining_tasks: report.remaining,
