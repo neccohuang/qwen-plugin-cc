@@ -30,11 +30,13 @@ Delegate work (runs a separate agent on your gateway)
 - /qwen:fix --write <text>          fix a bug
 - /qwen:test [--write] <text>       write and/or run tests
 - /qwen:rescue [--write] <text>     deep investigation of a hard problem
-- /qwen:research [--out <folder>] <text with URLs>   read web pages, summarise them, download the images/files you describe (no access to your project)
+- /qwen:research [--login <url>] <text with URLs>     read web pages and summarise them (no access to your project)
+- /qwen:download [--out <folder>] [--login <url>] <text with URLs>   download the images, backgrounds or files you describe
 - /qwen:review [--base <ref>] [focus]          read-only review of uncommitted changes (or a branch)
 - /qwen:adversarial-review [--base <ref>] [focus]  read-only adversarial code/architecture review
 
 Jobs
+- /qwen logout               close login windows and delete their logins now
 - /qwen:status [job-id]   /qwen:result [job-id] [--full]   /qwen:cancel [job-id]
 - /qwen:resume [--job-id <id>] <follow-up>   continue a previous job's agent session
 - /qwen:jobs [--all] [--cleanup <job-id> [--delete-branch] [--discard-ignored]]
@@ -46,10 +48,11 @@ Flags for task commands (must come BEFORE the description)
                                --include-uncommitted or --exclude-uncommitted
   --worktree-path <path>       use an existing worktree of this repo
   --allow-domain <host>        let this one write job reach a site (repeatable); a dialog asks the user first
+  --login <url>                research/download: log in to this site yourself in a separate Chrome window first; kept until the session ends
   --model <id>   --timeout <seconds>   --max-turns <n>   --effort auto|low|medium|high   --scope <glob> (repeatable)   --return-mode full|summary|local   --json
 `;
 
-const TEXT_COMMANDS = new Set(["task", "implement", "fix", "rescue", "test", "review", "adversarial-review", "research", "resume"]);
+const TEXT_COMMANDS = new Set(["task", "implement", "fix", "rescue", "test", "review", "adversarial-review", "research", "download", "resume"]);
 
 async function readStdin() {
   if (process.stdin.isTTY) return "";
@@ -106,6 +109,7 @@ async function main(argv) {
     case "review":
     case "adversarial-review":
     case "research":
+    case "download":
     case "resume":
       return (await import("../src/commands/tasks.mjs")).taskCommand(envelope?.kind && command === "task" ? envelope.kind : command, rest, { stdinEnvelope: envelope, ignoredFlags });
     case "status":
@@ -116,6 +120,11 @@ async function main(argv) {
       return (await import("../src/commands/jobs.mjs")).cancelCommand(rest);
     case "jobs":
       return (await import("../src/commands/jobs.mjs")).jobsCommand(rest);
+    case "logout": {
+      const { closeLogins } = await import("../src/web/login-browser.mjs");
+      const sites = await closeLogins();
+      return sites.length ? `Closed the login window and deleted the login for: ${sites.join(", ")}` : "No web logins are stored.";
+    }
     case "_worker": {
       const { runWorker } = await import("../src/jobs/worker.mjs");
       await runWorker(rest[0]);

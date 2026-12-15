@@ -158,15 +158,17 @@ export async function startMockGateway(options = {}) {
 
     const isAgentLoop = Array.isArray(json?.tools) && json.tools.length > 0 && scenario.mode !== "no-tools";
     let content;
+    let step;
     if (isAgentLoop) {
       const idx = countAssistantTurns(json.messages);
-      content = buildContent((scenario.stepsFor?.(json) ?? scenario.steps)[idx], json);
+      step = (scenario.stepsFor?.(json) ?? scenario.steps)[idx];
+      content = buildContent(step, json);
     } else if (typeof scenario.plainText === "function") {
       content = [{ type: "text", text: scenario.plainText(json) }];
     } else {
       content = [{ type: "text", text: scenario.plainText ?? "MOCK_TEXT" }];
     }
-    const stopReason = content.some((c) => c.type === "tool_use") ? "tool_use" : "end_turn";
+    const stopReason = step?.stop ?? (content.some((c) => c.type === "tool_use") ? "tool_use" : "end_turn");
     const message = {
       id: `msg_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
       type: "message",
@@ -175,7 +177,7 @@ export async function startMockGateway(options = {}) {
       content,
       stop_reason: stopReason,
       stop_sequence: null,
-      usage: { input_tokens: Math.ceil(body.length / 4), output_tokens: 10 },
+      usage: { input_tokens: step?.inputTokens ?? Math.ceil(body.length / 4), output_tokens: 10 },
     };
 
     if (!json?.stream) {

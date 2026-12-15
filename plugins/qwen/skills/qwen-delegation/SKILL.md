@@ -10,7 +10,7 @@ Qwen runs as an independent coding agent (separate process, separate model on th
 
 ## Web pages and downloads
 
-When the user asks Qwen to read, summarise or download something from a web page, use `kind: research` with the URLs and the user's description in the task text, and `out` for the target folder (for example `out: assets/images`). It has no access to the project, so never put project code in it. Qwen cannot search the web: find the URLs first if the user gave none.
+When the user asks Qwen to read, summarise or download something from a web page, use `kind: research` (read, summarise) or `kind: download` (save files) with the URLs and the user's description in the task text, and `out` for the target folder (for example `out: assets/images`). If the page needs a login, add `login: <https address>`: the user logs in themselves in a separate Chrome window. These jobs have no access to the project, so never put project code in the task. For hundreds of files the plugin downloads from a list that Qwen builds; give the job a clear target (which types, which part) and, if a job ends early, use `resume` so that it continues with the files still missing. Qwen cannot search the web: find the URLs first if the user gave none.
 
 ## Network access for a write job
 

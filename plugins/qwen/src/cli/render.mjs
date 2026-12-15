@@ -67,7 +67,8 @@ export function renderResult(job, result, { returnMode, maxChars = 20000, diff =
     return L.join("\n");
   }
 
-  if (job.permission_mode === "web") {
+  if (job.permission_mode === "web" && job.kind !== "download") {} // reads only
+  else if (job.permission_mode === "web") {
     const d = result?.downloads;
     L.push("", "### Downloaded files (from the download log, verified)");
     if (d?.files.length) {
@@ -147,6 +148,10 @@ export function renderJobDetail(job, events) {
   L.push(`- working directory: ${job.working_directory}${job.worktree ? ` (worktree, branch ${job.branch})` : ""}`);
   L.push(`- agent session: ${job.agent_session_id ?? "-"}${job.resume_of ? ` (resumed from ${job.resume_of})` : ""}`);
   if (job.error) L.push(`- error: ${job.error}`);
+  if (job.status === "running" && events?.length) {
+    const size = events.filter((e) => e.type === "model_response" && e.context_tokens).at(-1)?.context_tokens;
+    L.push(`- last activity: ${fmtDuration(Date.now() - Date.parse(events.at(-1).ts))} ago${size ? ` · conversation: ${size} tokens` : ""}`);
+  }
   if (events?.length) {
     L.push("", "### Recent activity");
     for (const e of events) {
@@ -155,7 +160,7 @@ export function renderJobDetail(job, events) {
       else if (e.type === "tool_result") L.push(`- ${t} ← ${e.name}${e.is_error ? " (error/denied)" : ""}`);
       else if (e.type === "text") L.push(`- ${t} 💬 ${String(e.text).replace(/\s+/g, " ").slice(0, 140)}`);
       else if (e.type === "progress") L.push(`- ${t} … ${e.phase} for ${e.seconds}s (${e.thinking_chars} reasoning, ${e.text_chars + e.tool_input_chars} output chars)`);
-      else if (e.type === "model_response") L.push(`- ${t} model response: ${e.seconds}s, ${e.output_tokens ?? "?"} tokens, ${e.stop_reason ? `stop=${e.stop_reason}` : "cut off by the gateway"}`);
+      else if (e.type === "model_response") L.push(`- ${t} model response: ${e.seconds}s, ${e.output_tokens ?? "?"} tokens, ${e.context_tokens ? `conversation ${e.context_tokens}, ` : ""}${e.stop_reason ? `stop=${e.stop_reason}` : "cut off by the gateway"}`);
       else if (e.type === "stderr") L.push(`- ${t} stderr: ${String(e.text).replace(/\s+/g, " ").slice(0, 140)}`);
       else L.push(`- ${t} ${e.type}${e.status ? `: ${e.status}` : ""}${e.error ? ` (${e.error})` : ""}`);
     }

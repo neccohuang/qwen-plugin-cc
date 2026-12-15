@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { isPublicAddress, checkWebUrl, guardedLookup } from "../../plugins/qwen/src/web/net-guard.mjs";
+import { cocosUuid } from "../../plugins/qwen/src/web/chrome.mjs";
 import { httpGet } from "../../plugins/qwen/src/web/fetch.mjs";
 import { readHtml } from "../../plugins/qwen/src/web/html.mjs";
 import { chooseName, safeFileName } from "../../plugins/qwen/src/web/download.mjs";
@@ -156,7 +157,8 @@ describe("delivery folder", () => {
 
 test("web profile has no write or command tools; other profiles have no web tools", () => {
   const o = { config: defaultConfig(), workDir: tmp(), stateDir: "/s" };
-  const w = buildProfile("web", o);
+  assert.deepEqual(buildProfile("web", o).tools, ["Read", "Glob", "Grep", "mcp__web__fetch_page"], "reading only by default");
+  const w = buildProfile("web", { ...o, webTools: ["fetch_page", "download"] });
   assert.deepEqual(w.tools, ["Read", "Glob", "Grep", "mcp__web__fetch_page", "mcp__web__download"]);
   assert.equal(w.mcpServers.web.env, undefined);
   for (const m of ["read-only", "write"]) {
@@ -170,4 +172,10 @@ test("the research prompt does not reveal the project", () => {
   const p = buildTaskPrompt({ kind: "research", jobId: "j", task: "T", projectRoot: "/secret/proj", workDir: "/w", model: "m", mode: "web" });
   assert.match(p, /T/);
   assert.doesNotMatch(p, /secret/);
+});
+
+test("cocosUuid expands shortened asset ids", () => {
+  assert.equal(cocosUuid("fcmR3XADNLgJ1ByKhqcC5Z"), "fc991dd7-0033-4b80-9d41-c8a86a702e59");
+  assert.equal(cocosUuid("fc991vXADNLgJ1ByKhqcC5Z@6c48a").endsWith("@6c48a"), true);
+  assert.equal(cocosUuid("fc991dd7-0033-4b80-9d41-c8a86a702e59"), "fc991dd7-0033-4b80-9d41-c8a86a702e59");
 });

@@ -27,7 +27,7 @@ plugins/qwen/
   skills/<command>/SKILL.md         slash commands → /qwen:<command>
   skills/qwen-delegation/SKILL.md   內部 skill（user-invocable: false）
   agents/qwen-agent.md              subagent qwen:qwen-agent（只有 Bash 工具）
-  hooks/hooks.json                  PreToolUse edit guard
+  hooks/hooks.json                  PreToolUse edit guard、SessionEnd 清除網頁登入
   scripts/                          只放進入點（qwen-companion.mjs、edit-guard-hook.mjs）
   src/<domain>/*.mjs                模組：cli, commands, config, credentials, gateway, git,
                                     jobs, permissions, prompts, results, runtime, security,
@@ -41,14 +41,14 @@ docs/                               ARCHITECTURE / SECURITY / CONFIGURATION / DE
 
 ## 安全不變式（不可違反）
 
-1. 不收集 telemetry / analytics；不連線到 Gateway 以外的任何服務（唯一例外：使用者明確執行的 `research` 任務可讀取公開網頁，且該任務不得接觸專案檔案、不得執行指令、不得連到本機或內部網路；以及使用者在原生視窗同意的 `--allow-domain`，只對單一 Job 有效）；不依賴任何雲端或 SaaS。
+1. 不收集 telemetry / analytics；不連線到 Gateway 以外的任何服務（唯一例外：使用者明確執行的 `research`、`download` 任務可讀取網頁，且該任務不得接觸專案檔案、不得執行指令、不得連到本機或內部網路；以及使用者在原生視窗同意的 `--allow-domain`，只對單一 Job 有效）；不依賴任何雲端或 SaaS。
 2. API Key 不得出現在：log、錯誤訊息、job record、事件檔、命令列參數（argv）、slash command 參數、模型 Prompt、Git repository。所有可能輸出的字串都要經過 `redact()`。
 3. API Key 只經由 Keychain / secret-tool / `QWEN_GATEWAY_API_KEY` 取得；輸入只能透過原生隱藏對話框或隱藏 TTY，**絕不透過對話**。
 4. Gateway 預設強制 HTTPS；只有 loopback 且 `gateway.allowHttpLoopback=true` 時允許 http。拒絕 `NODE_TLS_REJECT_UNAUTHORIZED=0`。不跟隨 redirect。
 5. 不得 fallback 至任何官方或其他模型端點。`security.allowCloudFallback`、`security.telemetry`、`worktree.autoMerge` 只能是 `false`。
 6. Runtime 子程序環境變數一律由 allow-list 建立，不繼承父程序的 `ANTHROPIC_*`、`CLAUDE_CODE_*`、OAuth、雲端供應商設定；使用 Plugin 專屬的 `CLAUDE_CONFIG_DIR`。
 7. 不得使用 `--dangerously-skip-permissions` 或 `bypassPermissions`。權限必須由 Runtime 的真實工具/權限/sandbox 機制強制，不能只靠 Prompt。若無法可靠強制唯讀，必須拒絕執行，而不是宣稱已受保護。
-8. 外部程序一律使用 `spawn`/`spawnSync` 參數陣列，**不使用 shell**，不 `exec` 字串；不執行模型輸出的字串。
+8. 外部程序一律使用 `spawn`/`spawnSync` 參數陣列，**不使用 shell**，不 `exec` 字串；不執行模型輸出的字串（例外：`process_file` 的 JavaScript 只在離線的 Chrome renderer sandbox 內執行）。
 9. 使用者文字（`$ARGUMENTS`）經 quoted heredoc 由 stdin 傳入，以 `splitArgs` 解析，不經 shell 展開。
 10. 路徑必須防範 traversal 與 symlink escape（`validateScope`、`realpath`、runtime `--restricted`）。
 11. 專案內 `.qwen-plugin.json` 只能覆寫白名單鍵；任何會改變流量目的地、放寬權限或降低安全的設定只能放在全域設定。

@@ -15,6 +15,7 @@ import { buildResult, scopeViolations } from "../results/result.mjs";
 import { snapshot, changedBetween, diffAgainst, diffStat, git, statusEntries, repoRoot, headOrEmptyTree } from "../git/git.mjs";
 import { commitJobChanges, mergeAdvice } from "../worktree/worktree.mjs";
 import { deliver, readSources } from "../web/deliver.mjs";
+import { closeLogin } from "../web/login-browser.mjs";
 import { SOURCES_FILE } from "../web/download.mjs";
 import { qwenHome } from "../utils/fs.mjs";
 import { snapshotDir, changedFiles } from "../utils/dir-snapshot.mjs";
@@ -74,7 +75,7 @@ export async function runWorker(jobId) {
     const det = provider.detect(config);
     if (!det.available) throw new Error(`runtime unavailable: ${det.error}`);
     if (domains.length) npmCache = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "qwen-npm-")));
-    const profile = buildProfile(job.permission_mode, { config, scope: job.scope, workDir, stateDir: qwenHome(), domains, npmCache });
+    const profile = buildProfile(job.permission_mode, { config, scope: job.scope, workDir, stateDir: qwenHome(), domains, npmCache, webTools: job.kind === "download" ? ["fetch_page", "download", "process_file"] : ["fetch_page"], loginDir: job.web_login?.dir });
     appendEvent(jobId, { type: "profile", description: profile.description });
     outcome = await provider.run({
       binary: det.path,
@@ -87,7 +88,7 @@ export async function runWorker(jobId) {
       workDir,
       profile,
       prompt: readJobFile(jobId, "prompt.md") ?? job.task,
-      appendSystemPrompt: systemGuard({ mode: job.permission_mode, scope: job.scope, workDir, allowedCommands: profile.bashCommands ?? [], localServer: !!profile.localServer, domains }),
+      appendSystemPrompt: systemGuard({ mode: job.permission_mode, scope: job.scope, workDir, allowedCommands: profile.bashCommands ?? [], localServer: !!profile.localServer, domains, download: job.kind === "download", login: job.web_login?.site }),
       effort: job.effort,
       maxTurns: job.max_turns,
       timeoutMs: job.timeout_seconds * 1000,
@@ -104,6 +105,7 @@ export async function runWorker(jobId) {
   } catch (err) {
     failure = /** @type {Error} */ (err).message;
   }
+  if (job.web_login?.single) await closeLogin(job.web_login.dir).catch(() => {});
   if (npmCache) fs.rmSync(npmCache, { recursive: true, force: true });
 
   // ---- facts from git (not from the model) --------------------------------
@@ -157,7 +159,7 @@ export async function runWorker(jobId) {
     warnings.push(`could not collect git facts, the file list may be incomplete: ${/** @type {Error} */ (err).message}`);
   }
 
-  if (web) {
+  if (job.kind === "download") {
     const rows = readSources(workDir).slice(sourcesBefore);
     const saved = rows.filter((r) => !r.error);
     filesChanged = saved.map((r) => r.file);

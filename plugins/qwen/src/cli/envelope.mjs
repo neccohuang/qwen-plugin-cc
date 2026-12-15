@@ -13,7 +13,7 @@
 const LISTS = new Set(["allowed_file_scope", "acceptance_criteria", "test_requirements", "allow_domains"]);
 const NUMBERS = new Set(["timeout_seconds", "max_turns"]);
 const BOOLEANS = new Set(["worktree", "include_uncommitted"]); // worktree may also be a path
-const TEXT = new Set(["kind", "permission_mode", "coding_standards", "architecture_constraints", "model", "effort", "return_mode", "out", "base"]);
+const TEXT = new Set(["kind", "permission_mode", "coding_standards", "architecture_constraints", "model", "effort", "return_mode", "out", "base", "login"]);
 
 /** @param {string} raw @returns {Record<string, any>} */
 export function parseEnvelope(raw) {

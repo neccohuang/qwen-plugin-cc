@@ -51,6 +51,10 @@ Claude Code 主 Session（Opus / Sonnet，使用者原本的登入與設定，�
 | 內部 skill | `plugins/qwen/skills/qwen-delegation/SKILL.md` | `user-invocable: false`；指導主 Agent 何時、如何委派給 Qwen |
 | Subagent | `plugins/qwen/agents/qwen-agent.md` | `qwen:qwen-agent`；工具只有 Bash；把委派 envelope（`key: value` 欄位、空行、任務內容；也接受 JSON）轉交 `qwen-companion.mjs task --envelope-stdin` |
 | Hook | `plugins/qwen/hooks/hooks.json`、`scripts/edit-guard-hook.mjs` | PreToolUse（`Edit\|Write\|MultiEdit\|NotebookEdit`）衝突提示 |
+| Hook | `plugins/qwen/hooks/hooks.json`、`scripts/session-end-hook.mjs` | SessionEnd：關閉登入視窗並刪除該 session 的網頁登入 |
+| 網頁工具 | `scripts/web-tools-server.mjs`、`src/web/{tools,fetch,net-guard,html,download,deliver}.mjs` | `research`、`download` 專用的私有 MCP server：`fetch_page`、`download`、`process_file` |
+| Chrome | `src/web/chrome.mjs` | 以 `--remote-debugging-pipe` 控制的拋棄式 Chrome：讀取 JavaScript 頁面、離線執行 `process_file` |
+| 登入視窗 | `scripts/login-browser.mjs`、`src/web/login-browser.mjs` | 每個 session、每個網站一個看管程序與獨立 profile；規則見 SECURITY 3.1.1 |
 | Companion | `plugins/qwen/scripts/qwen-companion.mjs` | 指令分派、輸出 `redact()`、錯誤處理 |
 | `src/cli` | `args.mjs`、`render.mjs` | 無 shell 的參數切分與旗標解析；結果 / Job 呈現 |
 | `src/commands` | `setup`、`doctor`、`config`（含 models/model）、`tasks`、`jobs` | 各指令實作 |
@@ -165,7 +169,7 @@ claude -p --output-format stream-json --verbose --include-partial-messages --mod
   --permission-prompts none
   --tools <profile.tools> --allowedTools <...> --disallowedTools <...>
   --max-turns <n> --effort <level> [--settings <sandbox JSON>] [--append-system-prompt <guard>]
-  [--autocompact <tokens>]  [--session-id <uuid> | --resume <uuid>]
+  --autocompact <tokens，預設 160000>  [--session-id <uuid> | --resume <uuid>]
 ```
 
 - Prompt 經 stdin 傳入，不放在 argv。

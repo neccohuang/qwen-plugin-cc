@@ -162,9 +162,9 @@ describe("buildInvocation args", () => {
     assert.ok(!c.includes("--session-id") && !c.includes("--resume"));
   });
 
-  test("--autocompact only when >= 100000; --append-system-prompt passes the guard", () => {
+  test("--autocompact always has a safe value; --append-system-prompt passes the guard", () => {
     const config = defaultConfig();
-    assert.ok(!buildInvocation(spec({ config })).args.includes("--autocompact"));
+    assert.equal(flagValue(buildInvocation(spec({ config })).args, "--autocompact"), "160000");
     config.runtime.autocompactTokens = 150000;
     assert.equal(flagValue(buildInvocation(spec({ config })).args, "--autocompact"), "150000");
     assert.equal(flagValue(buildInvocation(spec()).args, "--append-system-prompt"), "GUARD");

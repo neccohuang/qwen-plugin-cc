@@ -2,6 +2,23 @@
 
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [Semantic Versioning](https://semver.org/)。
 
+## [0.4.0] - 2026-12-15
+
+### 新增
+
+- `/qwen:download`：下載功能從 `/qwen:research` 拆出。
+- `--login <網址>`：由使用者在獨立的 Chrome 視窗登入後，讀取或下載該網站的內容（macOS）。登入在 session 結束時刪除；`logout` 可立即刪除。
+- 以 JavaScript 產生內容的頁面會自動改用 Chrome 讀取。
+- 大量下載：Qwen 以一小段程式從 JSON 等檔案產生清單（`process_file`），由 Plugin 分批、平行下載（`list_file`），網址不經過模型；中斷後以 `resume` 續傳。內建 Cocos Creator 素材 ID 還原。需要 Chrome。
+- `status` 顯示距上次活動多久與對話長度。
+
+### 變更
+
+- `runtime.autocompactTokens` 為 `0` 時改為使用 160000，不再交由 Claude Code 判斷；它會高估未知模型的上限，導致從不壓縮。
+- 每個任務的下載上限由 200 個提高為 2000 個檔案（總量仍為 1 GB）。
+- 模型連續三次因 token 上限中斷且幾乎沒有輸出時，任務立即失敗並說明原因，不再空等。
+- `/qwen:research` 只讀取與整理，不再有存檔工具；`--out` 只適用於 `/qwen:download`。
+
 ## [0.3.0] - 2026-12-15
 
 ### 新增

@@ -15,12 +15,15 @@ import { collectReviewContext } from "../git/review-context.mjs";
 import { createJobWorktree, useExistingWorktree } from "../worktree/worktree.mjs";
 import { researchDir, resolveOutDir, defaultOutDir } from "../web/deliver.mjs";
 import { askForDomains, checkDomains } from "../permissions/domain-approval.mjs";
+import { confirmLogin, loginSupported, onSite, openLogin, siteOf } from "../web/login-browser.mjs";
 import { validateScope } from "../permissions/profiles.mjs";
 import { buildTaskPrompt } from "../prompts/builder.mjs";
 import { createJob, newJobId, writeJobFile, listJobs, ACTIVE, resolveJobRef, reconcile, jobDir, withStoreLock } from "./store.mjs";
 
 export const READ_ONLY_KINDS = new Set(["review", "adversarial-review"]);
-export const KINDS = new Set(["task", "implement", "fix", "rescue", "test", "review", "adversarial-review", "research"]);
+export const KINDS = new Set(["task", "implement", "fix", "rescue", "test", "review", "adversarial-review", "research", "download"]);
+/** Kinds with web access and without access to the project. */
+export const WEB_KINDS = new Set(["research", "download"]);
 
 export class UserError extends Error {}
 
@@ -47,12 +50,12 @@ export function effortFor(kind, effort) {
  *  write?: boolean, readOnly?: boolean, model?: string,
  *  worktree?: boolean, worktreePath?: string, uncommitted?: "include"|"exclude",
  *  timeoutSeconds?: number, maxTurns?: number, effort?: string, scope?: string[], base?: string,
- *  out?: string, allowDomains?: string[], resume?: string, returnMode?: string,
+ *  out?: string, login?: string, allowDomains?: string[], resume?: string, returnMode?: string,
  *  codingStandards?: string, architectureConstraints?: string, acceptanceCriteria?: string[]|string, testRequirements?: string[]|string,
  *  parentSessionId?: string|null, extraWarnings?: string[],
  * }} req
  */
-export async function prepareJob(req, { ask = askForDomains } = {}) {
+export async function prepareJob(req, { ask = askForDomains, confirm = confirmLogin } = {}) {
   assertNotNested();
   if (!KINDS.has(req.kind)) throw new UserError(`unknown task kind: ${req.kind}`);
   await reconcile();
@@ -78,14 +81,16 @@ export async function prepareJob(req, { ask = askForDomains } = {}) {
   if (req.write) mode = "write";
   if (req.readOnly) mode = "read-only";
   // Web access stays with research jobs, and research jobs never reach the project.
-  const web = prev ? prev.permission_mode === "web" : req.kind === "research";
-  if (req.kind === "research" && !web) throw new UserError(`job ${prev.job_id} worked on your project and cannot be continued with web access; start a new /qwen:research`);
+  const web = prev ? prev.permission_mode === "web" : WEB_KINDS.has(req.kind);
+  if (WEB_KINDS.has(req.kind) && !web) throw new UserError(`job ${prev.job_id} worked on your project and cannot be continued with web access; start a new /qwen:${req.kind}`);
   if (web) {
-    if (req.write || req.worktree || req.worktreePath || req.scope?.length || req.base) throw new UserError("research jobs have no access to your project: --write, --worktree, --scope and --base do not apply. Use --out <folder> to choose where downloads go.");
-    if (READ_ONLY_KINDS.has(req.kind)) throw new UserError("a research job cannot be continued as a review");
+    if (req.write || req.worktree || req.worktreePath || req.scope?.length || req.base) throw new UserError("web jobs have no access to your project: --write, --worktree, --scope and --base do not apply. Use --out <folder> to choose where downloads go.");
+    if (READ_ONLY_KINDS.has(req.kind)) throw new UserError("a web job cannot be continued as a review");
     mode = "web";
-    req = { ...req, kind: "research" };
-  } else if (req.out) throw new UserError("--out only applies to /qwen:research");
+    // "Now download the pictures" may follow a summary.
+    req = { ...req, kind: WEB_KINDS.has(req.kind) ? req.kind : prev.kind, login: req.login ?? prev?.web_login?.url };
+    if (req.out && req.kind !== "download") throw new UserError("--out only applies to /qwen:download; /qwen:research saves no files");
+  } else if (req.out || req.login) throw new UserError("--out and --login only apply to /qwen:download and /qwen:research");
   let outDir = null;
   if (READ_ONLY_KINDS.has(req.kind)) {
     if (req.write) throw new UserError(`/qwen:${req.kind} is always read-only; --write is not allowed`);
@@ -94,7 +99,7 @@ export async function prepareJob(req, { ask = askForDomains } = {}) {
 
   let domains = /** @type {string[]} */ ([]);
   if (req.allowDomains?.length) {
-    if (mode !== "write") throw new UserError(web ? "research jobs already have web access; --allow-domain does not apply" : "--allow-domain only applies to write jobs; read-only jobs run no commands");
+    if (mode !== "write") throw new UserError(web ? "web jobs already have web access; --allow-domain does not apply" : "--allow-domain only applies to write jobs; read-only jobs run no commands");
     if (!config.runtime.sandbox) throw new UserError("--allow-domain needs the sandbox (runtime.sandbox=true)");
     try {
       domains = checkDomains(req.allowDomains);
@@ -135,18 +140,37 @@ export async function prepareJob(req, { ask = askForDomains } = {}) {
     warnings.push(`you allowed network access to ${domains.join(", ")} for this job`);
   }
 
-  const jobId = newJobId();
+  if (web && !req.task.trim()) throw new UserError("missing task description");
+  const newId = newJobId();
+  let webLogin = null;
+  if (req.login) {
+    const session = req.parentSessionId ?? newId;
+    try {
+      const unsupported = loginSupported();
+      if (unsupported) throw new Error(unsupported);
+      const site = siteOf(req.login);
+      if (!req.login.startsWith("https://") && process.env.QWEN_WEB_TEST_ALLOW_LOOPBACK !== "1") throw new Error("--login needs an https address");
+      for (const u of req.task.match(/https?:\/\/[^\s"'<>，。）)]+/g) ?? []) if (!onSite(u, site)) warnings.push(`${u} is not part of ${site} and cannot be opened in this job`);
+      const w = await openLogin({ url: req.login, session, confirm });
+      // Without a session there is nothing to tie the window to: close it after the job.
+      webLogin = { dir: w.dir, site: w.site, url: req.login, single: !req.parentSessionId };
+      warnings.push(`pages were read with your login to ${w.site}; the answer is returned to this conversation (use --return-mode local to keep it on this computer)`);
+    } catch (err) {
+      throw new UserError(/** @type {Error} */ (err).message);
+    }
+  }
+
+  const jobId = newId;
   const projectId = computeProjectId(root);
 
   // ---- working directory / worktree --------------------------------------
   let workDir = cwd;
   if (web) {
     try {
-      outDir = req.out ? resolveOutDir(req.out, { cwd, root }) : prev?.out_dir ?? defaultOutDir(jobId);
+      outDir = req.kind !== "download" ? null : req.out ? resolveOutDir(req.out, { cwd, root }) : prev?.out_dir ?? defaultOutDir(jobId);
     } catch (err) {
       throw new UserError(/** @type {Error} */ (err).message);
     }
-    if (!req.task.trim()) throw new UserError("missing task description");
     if (!prev) workDir = researchDir(jobId);
   }
   let wt = null;
@@ -240,6 +264,7 @@ export async function prepareJob(req, { ask = askForDomains } = {}) {
     permission_mode: mode,
     out_dir: outDir,
     allowed_domains: domains,
+    web_login: webLogin,
     scope,
     runtime: provider.name,
     timeout_seconds: req.timeoutSeconds ?? config.runtime.timeoutSeconds,

@@ -24,6 +24,7 @@ export const TASK_FLAGS = {
   scope: { type: "list" },
   base: { type: "string" },
   out: { type: "string" },
+  login: { type: "string" },
   "allow-domain": { type: "list" },
   "return-mode": { type: "string" },
   "wait-seconds": { type: "number" },
@@ -54,6 +55,7 @@ export async function taskCommand(kind, tokens, { stdinEnvelope, ignoredFlags = 
   if (effort !== undefined && !EFFORTS.includes(effort)) throw new UserError(`effort must be one of ${EFFORTS.join(", ")}`);
   const task = [env.task, positional.join(" ")].filter((s) => s && String(s).trim()).join("\n\n");
   const resume = flags.resume || kind === "resume" ? (flags["job-id"] ?? true) : undefined;
+  const started = Date.now();
   const job = await prepareJob({
     kind: kind === "resume" ? (env.kind ?? "task") : kind,
     task,
@@ -70,6 +72,7 @@ export async function taskCommand(kind, tokens, { stdinEnvelope, ignoredFlags = 
     scope: flags.scope ?? env.allowed_file_scope,
     base: flags.base ?? env.base,
     out: flags.out ?? env.out,
+    login: flags.login ?? env.login,
     allowDomains: flags["allow-domain"] ?? (env.allow_domains === undefined ? undefined : [env.allow_domains].flat()),
     resume,
     returnMode: flags["return-mode"] ?? env.return_mode,
@@ -92,7 +95,7 @@ export async function taskCommand(kind, tokens, { stdinEnvelope, ignoredFlags = 
       `Progress: /qwen:status ${job.job_id} · Result: /qwen:result ${job.job_id} · Cancel: /qwen:cancel ${job.job_id}`,
     ].join("\n");
   }
-  return waitAndRender(job.job_id, { waitSeconds: flags["wait-seconds"] ?? DEFAULT_WAIT_SECONDS, json: flags.json });
+  return waitAndRender(job.job_id, { waitSeconds: flags["wait-seconds"] ?? Math.max(30, DEFAULT_WAIT_SECONDS - Math.round((Date.now() - started) / 1000)), json: flags.json });
 }
 
 export async function waitAndRender(jobId, { waitSeconds = DEFAULT_WAIT_SECONDS, json = false, returnMode } = {}) {

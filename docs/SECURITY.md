@@ -59,19 +59,33 @@
 | 結果回傳模式（完整 / 摘要 / 本地保留） | `results.returnMode` 與 `--return-mode full\|summary\|local` | `cli/render.mjs` |
 | 不得宣稱完全離線 | 文件明確說明（見第 5 節） | `README.md` |
 
-### 3.1 `/qwen:research` 的網路存取
+### 3.1 `/qwen:research` 與 `/qwen:download` 的網路存取
 
-唯一能上網的任務類型。原則是**能上網的任務看不到專案，看得到專案的任務不能上網**。
+可自由讀取公開網頁的任務類型；只有 `download` 有存檔工具。原則是**能上網的任務看不到專案，看得到專案的任務不能上網**。
 
 | 風險 | 控制措施 |
 |---|---|
 | 網頁內的惡意指令誘導外洩程式碼 | 在獨立資料夾執行，`--restricted` 把 Read/Glob/Grep 限制在該資料夾；沒有 Bash、Edit、Write；Prompt 不含專案路徑；不能把專案任務續接成可上網的任務 |
 | 連到本機、內部網路或雲端 metadata | 只允許公開 IP；DNS 結果在連線當下檢查並直接使用，每次 redirect 重新檢查（`net-guard.mjs`） |
 | 惡意檔案 | 只存檔，不開啟、不解壓、不執行；權限 `0600`；macOS 加上隔離標記；不覆蓋既有檔案；會被工具自動讀取的檔名（如 `CLAUDE.md`、`package.json`）加上 `downloaded-` |
-| 塞滿磁碟或記憶體 | 單檔 100 MB、每次執行 1 GB 與 200 個檔案；以解壓縮後大小計算 |
+| 塞滿磁碟或記憶體 | 單檔 100 MB、每次執行 1 GB 與 2000 個檔案；以解壓縮後大小計算 |
 | API Key 外洩 | 下載工具拿不到 Key；不送 cookie 或認證資訊 |
 
-剩餘風險：對方網站會看到您的 IP 與網址；任務描述的內容理論上可能被帶進網址，請勿在描述中放機密。不使用 Claude Code 內建的 WebFetch。下載工具不支援 HTTP proxy，也無法讀取需要 JavaScript 或登入的頁面。
+剩餘風險：對方網站會看到您的 IP 與網址；任務描述的內容理論上可能被帶進網址，請勿在描述中放機密。不使用 Claude Code 內建的 WebFetch。下載工具不支援 HTTP proxy，幾乎空白的頁面會改用拋棄式的 headless Chrome 讀取（主頁面與每次 redirect 都檢查為公開 IP）；headless 身分不隱藏，網站可能拒絕。
+
+`process_file` 讓模型以 JavaScript 處理已下載的檔案。程式碼在 headless Chrome 的 renderer sandbox 內、一個空白且離線的頁面執行，限時 10 秒；不在 Node 或 shell 執行，碰不到檔案、環境變數或網路。使用 `--login` 時，自行產生的網址仍不能下載。
+
+### 3.1.1 登入視窗（`--login`）
+
+| 風險 | 控制措施 |
+|---|---|
+| 取得使用者平常的登入 | 使用全新的 Chrome profile，每個 session、每個網站各一個；不讀取既有 profile |
+| cookie 或密碼外洩 | 只存在於 Chrome 內；看管程序透過 `--remote-debugging-pipe` 控制（不開 port），對外只提供「讀頁面」「取檔案」，不回傳 cookie |
+| 惡意頁面誘導 Qwen 用登入身分做事 | 規則由看管程序強制：只能開啟使用者給的網址與已讀頁面上的同網站連結，不接受自行組合的網址；沒有點擊、輸入、執行腳本的工具；疑似登出、刪除的連結拒絕開啟；離開該網站即中止 |
+| 把資料藏在網址中送出 | 同上：自行組合的網址不會送出 |
+| 登入資料殘留 | `SessionEnd` hook、所屬 Claude Code 程序消失、使用者關閉視窗、`logout`、12 小時上限，任一發生即刪除；看管程序被強制終止時 Chrome 隨 pipe 關閉，殘留檔案由下次使用時清除 |
+
+剩餘風險：以 GET 就會產生副作用的連結，若名稱看不出來，仍可能被開啟；頁面內容會進入 Job 紀錄（`0600`），並依回傳模式送回主 Agent；同一使用者帳號下的其他程式可以存取看管程序的 socket。登入階段（按下 Continue 前）視窗不受網站限制，以支援第三方登入。
 
 ### 3.2 `--allow-domain`：單一任務的網域許可
 

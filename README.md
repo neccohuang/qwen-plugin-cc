@@ -6,7 +6,7 @@
 
 > 設計靈感來自 [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc)（Apache-2.0），但未複製其程式碼。
 
-> 版本 0.3.0。核心流程已於 2026-12-15 以真實 Gateway + `qwen4:35b-a3b`（macOS、Claude Code 2.1.347） 實測；Linux 與大型任務尚未驗證。詳見下方「驗證狀態」。
+> 版本 0.4.0。核心流程已於 2026-12-15 以真實 Gateway + `qwen4:35b-a3b`（macOS、Claude Code 2.1.347） 實測；Linux 與大型任務尚未驗證。詳見下方「驗證狀態」。
 
 ## 需求
 
@@ -46,6 +46,7 @@
 /qwen 登入失敗時沒有顯示錯誤，幫我修好
 /qwen 檢查我剛剛改的程式碼
 /qwen 這個專案在做什麼？
+/qwen 下載 https://example.com/album 的照片，需要登入
 /qwen 目前進度如何
 ```
 
@@ -65,7 +66,8 @@
 | `/qwen:fix --write <描述>` | 修復 Bug |
 | `/qwen:test [--write] <描述>` | 撰寫或執行測試（執行測試需要 `--write`） |
 | `/qwen:rescue [--write] <描述>` | 深入分析與修復複雜問題 |
-| `/qwen:research [--out <資料夾>] <描述與網址>` | 讀網頁並歸納，依描述挑選並下載圖片、素材或檔案。看不到您的專案；目前沒有搜尋功能，需提供網址 |
+| `/qwen:research [--login <網址>] <問題與網址>` | 讀網頁、整理重點或回答問題，不存檔 |
+| `/qwen:download [--out <資料夾>] [--login <網址>] <描述與網址>` | 依描述挑選並下載圖片、CSS 背景、素材或檔案。兩者都看不到您的專案，也沒有搜尋功能，需提供網址 |
 | `/qwen:review [--base <ref>] [重點]` | 唯讀程式碼審查（未提交修改，或分支差異） |
 | `/qwen:adversarial-review [--base <ref>] [重點]` | 唯讀對抗式程式碼與架構審查 |
 | `/qwen:status [job-id] [--all] [--wait]` | 查詢任務狀態與最近事件 |
@@ -90,7 +92,8 @@
 | `--effort auto\|low\|medium\|high\|xhigh\|max` | 思考深度。預設 `auto`：審查用 `high`，其他任務用 `low` |
 | `--scope <glob>` | 允許修改的檔案範圍（可重複；由權限規則與 sandbox 強制，超出範圍的新檔案會使 Job 失敗） |
 | `--allow-domain <主機名稱>` | 讓這一個寫入任務連到指定網站（可重複，最多 5 個）。Plugin 會先跳出視窗請您同意 |
-| `--out <資料夾>` | 只用於 `research`：下載位置 |
+| `--out <資料夾>` | 只用於 `download`：下載位置 |
+| `--login <網址>` | 用於 `research`、`download`：先由您在獨立的 Chrome 視窗登入該網站（macOS） |
 | `--base <ref>` | review 時審查 `<ref>...HEAD` |
 | `--return-mode full\|summary\|local` | 回傳給主 Agent 的內容量 |
 | `--resume` + `--job-id <id>` | 延續指定 Job 的 session |
@@ -106,8 +109,8 @@
 /qwen:review 檢查目前未提交的程式碼
 /qwen:adversarial-review 檢查登入及權限驗證是否存在安全漏洞
 /qwen:rescue --write 修復目前測試失敗的原因
-/qwen:research --out assets/images 下載這頁所有產品照片，不要 logo 和廣告 https://example.com/products
-/qwen:research --out assets 下載 https://example.com/ 這一頁的圖片、背景
+/qwen:download --out assets/images 下載這頁所有產品照片，不要 logo 和廣告 https://example.com/products
+/qwen:download --out assets 下載 https://example.com/ 這一頁的圖片、背景
 /qwen:implement --write --allow-domain registry.npmjs.org 安裝 dayjs 並加上日期格式化
 /qwen:task --background --worktree 實作會員通知功能
 /qwen:task --model qwen4:35b-a3b 重構資料庫存取層
@@ -159,11 +162,19 @@
 |---|---|---|---|---|---|
 | 唯讀（預設） | `task`、`rescue`、`review`、`adversarial-review` 等 | ✅ | ❌ | ❌ | ❌ |
 | 寫入（加 `--write`） | `implement`、`fix`、`test`、`task`、`rescue` | ✅ | ✅ 限工作目錄，可用 `--scope` 縮小 | 只有允許清單內的指令，在 sandbox 中執行 | ❌ 除非您同意 `--allow-domain` |
-| 網頁 | `research` | ❌ | ❌ 只能把下載檔存到指定資料夾 | ❌ | ✅ 只限公開網站 |
+| 網頁 | `research`、`download` | ❌ | ❌ `download` 只能把檔案存到指定資料夾 | ❌ | ✅ 只限公開網站 |
 
 **任何模式都不會做的事**：push、merge、強制還原、修改 `.git`、`.claude` 或 CI 設定、改用官方或其他模型、略過權限檢查。API Key 只存在系統的 Keychain 或環境變數，不會出現在對話、提示詞、紀錄或指令列。
 
-**下載的檔案**：只存檔，不開啟、不解壓、不執行，也不覆蓋既有檔案。單檔上限 100 MB，每次執行最多 200 個、共 1 GB。未指定 `--out` 時放在 `~/Downloads/qwen-research/<job-id>/`。來源網址記在同資料夾的 `sources.csv`，公開使用前請自行確認授權。
+**下載的檔案**：只存檔，不開啟、不解壓、不執行，也不覆蓋既有檔案。單檔上限 100 MB，每次執行最多 2000 個、共 1 GB。未指定 `--out` 時放在 `~/Downloads/qwen-research/<job-id>/`。來源網址記在同資料夾的 `sources.csv`，公開使用前請自行確認授權。
+
+**需要登入的網頁**：對 `/qwen` 說明「需要登入」並附上網址，或使用 `--login <網址>`。Plugin 會開啟一個獨立的 Chrome 視窗，由您自己登入，按「Continue」後 Qwen 才開始。
+
+- Qwen 只能開啟您給的網址，以及在該網站頁面上找到的連結；不能點擊、填表或送出，看起來像登出或刪除的連結也不會開啟。
+- Qwen 看不到密碼與 cookie，也碰不到您平常使用的 Chrome。
+- 同一個 session、同一個網站只需登入一次。session 結束時刪除登入資料；直接關閉視窗，或說「`/qwen 清除網頁登入`」，也會立即刪除。萬一沒有正常結束，最長保留 12 小時。
+- 讀到的內容會整理成回答，**送回主 Claude 的對話**。敏感內容請加 `--return-mode local`。
+- 不會繞過防機器人驗證；部分登入服務可能拒絕這種視窗。請確認網站條款允許下載。
 
 **單一任務的網域許可**：寫入任務預設不能連網。加上 `--allow-domain registry.npmjs.org` 時，Plugin 會跳出 macOS 視窗，列出網站、資料夾與風險；按下同意才會開始，而且只對這個任務有效，續接時要重新詢問。未回應視為不同意，模型或 Claude Code 的自動模式都無法代替您回答。允許 `registry.npmjs.org` 時也會開放 `npm install --ignore-scripts`（不執行套件的安裝程式）。若任務因為連不上某個網站而受阻，結果會列出網站名稱。Linux 或沒有桌面的環境無法顯示視窗，會拒絕執行。請注意：同意後，Qwen 執行的程式有可能把專案內容傳到該網站。
 
@@ -179,14 +190,14 @@
 **仍需留意**：
 - Qwen 的回答可能有錯，請以結果中的「修改的檔案」「測試」「下載的檔案」為準，並審查內容。
 - 被 git 忽略的機密檔（`.env`、`*.pem`、`*.key` 等）無法被修改，但仍可能被 Qwen 讀到。其他被忽略的檔案可能被改到，而且不會列在修改清單中。
-- 使用 `/qwen:research` 時，對方網站會看到您的 IP，請勿在描述中寫入機密。
+- 使用 `/qwen:research`、`/qwen:download` 時，對方網站會看到您的 IP，請勿在描述中寫入機密。
 - 沙箱只在 macOS 實測過，Linux 尚未驗證。
 
 完整的威脅模型與限制見 `docs/SECURITY.md`。
 
 ## 隱私
 
-- Plugin 不收集 telemetry、不使用雲端或 SaaS，也不連線到 Gateway 以外的服務。唯一例外是您執行 `/qwen:research` 時讀取的網頁。
+- Plugin 不收集 telemetry、不使用雲端或 SaaS，也不連線到 Gateway 以外的服務。例外是您執行 `/qwen:research`、`/qwen:download` 時讀取的網頁，以及您同意的 `--allow-domain`。
 - Qwen Agent 的所有模型請求只送往你的 Gateway；子程序不繼承你的 Anthropic 登入，失敗時不會 fallback 到任何官方模型。
 - **但是**：交回主 Claude Agent 的結果是對話的一部分，若主 Agent 使用 Anthropic 官方模型，這些內容**可能會被送到 Anthropic**。`qwen:qwen-agent` subagent 本身也在 Claude 模型上執行，因此委派內容同樣會經過 Anthropic。若程式碼不得離開本機：
   - `--return-mode local`：只回傳狀態與數量，完整結果留在本機 `~/.config/qwen-plugin/jobs/<job-id>/result.json`。
@@ -201,7 +212,7 @@
 |---|---|
 | **實測**（真實 Gateway + `qwen4:35b-a3b`，macOS） | `/qwen:setup`、`/qwen:doctor` 全部探測、修 bug 並跑測試、`--scope` 寫入、唯讀 review、兩個 worktree 同時修改同一檔案、resume、取消（無殘留程序）、`local` 回傳模式、與 Codex Plugin 同時載入、`/qwen:research` 歸納網頁並下載圖片、下載整頁圖片與 CSS 背景、`/qwen` 自然語言分派（修 bug、審查、提問、讀網頁、查進度）、透過 `qwen:qwen-agent` 委派（各一次）。皆為小型測試專案 |
 | **Mock 測試**（真實 Claude Code 2.1.347 + 本機 Mock Gateway） | Runtime 隔離、檔案範圍與受保護路徑（含測試程式碼的越界寫入）、sandbox 網路封鎖、`--allow-domain` 在 sandbox 中安裝 npm 套件、Agent 的 Bash 看不到 Token、錯誤 Key / Gateway 斷線 / SSE 中斷（無 fallback）、max turns、併發佇列、slash command 參數展開、Plugin 安裝與移除（隔離的設定目錄） |
-| **未驗證** | 在許可視窗按下「允許」後的完整流程、Linux（secret-tool、sandbox）、大型專案與長時間任務、實際重開機後的恢復、`--worktree-path` 的端到端流程、拆分給多個 Agent 的大型協作 |
+| **未驗證** | 在真實的會員網站登入後下載（目前以本機測試網站驗證）、在許可視窗按下「允許」後的完整流程、Linux（secret-tool、sandbox）、大型專案與長時間任務、實際重開機後的恢復、`--worktree-path` 的端到端流程、拆分給多個 Agent 的大型協作 |
 | **尚未實作** | OpenCode runtime provider、任務依賴關係、自動審查流程 |
 
 完整的驗收矩陣見 `PLAN.md`。

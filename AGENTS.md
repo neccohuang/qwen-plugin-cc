@@ -9,7 +9,7 @@
 
 - 零 runtime dependencies；只用 Node.js 內建模組。Node >= 20.3，ESM `.mjs`，每檔 `// @ts-check` + JSDoc。
 - Plugin 程式碼只能放在 `plugins/qwen/`（只有這個目錄會被安裝）。`scripts/` 只放進入點，邏輯放 `src/<domain>/`。
-- 外部程序用參數陣列（`spawn`/`spawnSync`），不用 shell，不執行模型輸出的字串。
+- 外部程序用參數陣列（`spawn`/`spawnSync`），不用 shell，不執行模型輸出的字串（例外：`process_file` 的 JavaScript 只在離線的 Chrome renderer sandbox 內執行）。
 - API Key 不得出現在 log、錯誤訊息、job record、argv、Prompt、repo；輸出前一律 `redact()`。
 - Gateway 只允許 HTTPS（loopback http 需明確開啟）；不得停用 TLS 驗證；不得 fallback 到其他模型端點；不得加入 telemetry。
 - Runtime 子程序環境變數用 allow-list 建立；不得使用 `--dangerously-skip-permissions` / `bypassPermissions`；權限靠真實工具/權限/sandbox 強制，不靠 Prompt。

@@ -16,7 +16,6 @@ export const NPM_REGISTRY = "registry.npmjs.org";
 const NPM_INSTALL_BASH = ["npm install --ignore-scripts", "npm install --ignore-scripts *", "npm ci --ignore-scripts"];
 
 const WEB_SERVER = fileURLToPath(new URL("../../scripts/web-tools-server.mjs", import.meta.url));
-const WEB_TOOL_NAMES = ["mcp__web__fetch_page", "mcp__web__download"];
 
 /** Files the agent must never edit, regardless of scope. */
 export const PROTECTED_PATHS = [".git/**", ".git", ".claude/**", ".mcp.json", ".qwen-plugin.json", ".gitmodules", ".github/workflows/**"];
@@ -53,10 +52,10 @@ export function validateScope(glob) {
 
 /**
  * @param {"read-only"|"write"|"web"} mode
- * @param {{ config:any, scope?: string[], workDir: string, stateDir: string, domains?: string[], npmCache?: string }} opts
+ * @param {{ config:any, scope?: string[], workDir: string, stateDir: string, domains?: string[], npmCache?: string, webTools?: string[], loginDir?: string }} opts
  *   domains: hosts the user approved for this one job
  */
-export function buildProfile(mode, { config, scope = [], workDir, stateDir, domains = [], npmCache }) {
+export function buildProfile(mode, { config, scope = [], workDir, stateDir, domains = [], npmCache, webTools = ["fetch_page"], loginDir }) {
   for (const s of scope) {
     const err = validateScope(s);
     if (err) throw new Error(err);
@@ -75,23 +74,24 @@ export function buildProfile(mode, { config, scope = [], workDir, stateDir, doma
   if (mode === "web") {
     // Web access and project access never meet in one job: workDir is a folder
     // of its own, and --restricted confines Read/Glob/Grep to it.
-    const tools = ["Read", "Glob", "Grep", ...WEB_TOOL_NAMES];
+    const names = webTools.map((t) => `mcp__web__${t}`);
+    const tools = ["Read", "Glob", "Grep", ...names];
     return {
       mode,
       tools,
       builtinTools: ["Read", "Glob", "Grep"],
-      requiredTools: WEB_TOOL_NAMES,
+      requiredTools: names,
       allowedTools: tools,
       disallowedTools: ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Agent", "Task"],
       mcpServers: {
         web: {
           command: process.execPath,
-          args: [WEB_SERVER, workDir],
+          args: [WEB_SERVER, workDir, webTools.join(","), ...(loginDir ? [loginDir] : [])],
           ...(process.env.QWEN_WEB_TEST_ALLOW_LOOPBACK === "1" ? { env: { QWEN_WEB_TEST_ALLOW_LOOPBACK: "1" } } : {}),
         },
       },
       settings: sandboxSettings(config, workDir, stateDir, { readOnly: true }),
-      description: "web: may read public web pages and save files into its own folder; no access to the project, no commands",
+      description: `web: may ${webTools.includes("download") ? "read web pages and save files into its own folder" : "read web pages"}${loginDir ? " of one site, with the login in a separate Chrome window" : ""}; no access to the project, no commands`,
     };
   }
   if (mode !== "write") throw new Error(`unknown permission mode: ${mode}`);

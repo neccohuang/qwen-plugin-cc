@@ -28,7 +28,7 @@ describe("response tracker", () => {
     tr.handle({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 7 } });
     tr.handle({ type: "message_stop" });
     assert.equal(events.filter((e) => e.type === "progress").length, 5);
-    assert.deepEqual(events.at(-1), { type: "model_response", thinking_chars: 300, text_chars: 0, tool_input_chars: 0, stop_reason: "end_turn", output_tokens: 7, seconds: 50 });
+    assert.deepEqual(events.at(-1), { type: "model_response", thinking_chars: 300, text_chars: 0, tool_input_chars: 0, stop_reason: "end_turn", context_tokens: 0, output_tokens: 7, seconds: 50 });
     assert.ok(!JSON.stringify([events, tr.responses]).includes("SECRET"));
   });
   test("a response that never finished is recorded as cut off", () => {

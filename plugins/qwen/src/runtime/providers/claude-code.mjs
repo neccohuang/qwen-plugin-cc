@@ -130,7 +130,7 @@ export function buildInvocation(spec) {
   if (profile.mcpServers) args.push("--mcp-config", JSON.stringify({ mcpServers: profile.mcpServers }));
   if (spec.effort) args.push("--effort", spec.effort);
   if (appendSystemPrompt) args.push("--append-system-prompt", appendSystemPrompt);
-  if (config.runtime.autocompactTokens >= 100000) args.push("--autocompact", String(config.runtime.autocompactTokens));
+  args.push("--autocompact", String(config.runtime.autocompactTokens || DEFAULT_AUTOCOMPACT_TOKENS));
   if (resumeSessionId) args.push("--resume", resumeSessionId);
   else if (sessionId) args.push("--session-id", sessionId);
   return { args, env };
@@ -177,6 +177,17 @@ export function parseTestCounts(output) {
   return { passed, failed };
 }
 
+/** Tokens of the conversation sent with a request. */
+function contextSize(/** @type {any} */ u) {
+  return (u?.input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0);
+}
+
+/** The last responses were all cut off at the token limit with (almost) nothing in them. */
+export function outOfSpace(/** @type {any[]} */ responses) {
+  const last = responses.slice(-MAX_EMPTY_CUTOFFS);
+  return last.length === MAX_EMPTY_CUTOFFS && last.every((r) => r.stop_reason === "max_tokens" && r.text_chars + r.tool_input_chars < 200);
+}
+
 function toolResultText(block) {
   if (typeof block.content === "string") return block.content;
   if (Array.isArray(block.content)) return block.content.map((c) => (c.type === "text" ? c.text : `[${c.type}]`)).join("\n");
@@ -189,6 +200,15 @@ function toolResultText(block) {
  */
 const SERVER_GRACE_MS = 1000;
 const BACKGROUND_WAIT_MS = 120000;
+
+/**
+ * Claude Code assumes a very large window for models it does not know, and
+ * gateways often declare the wrong size, so it would compact too late or never.
+ */
+const DEFAULT_AUTOCOMPACT_TOKENS = 160000;
+
+/** This many cut-off responses in a row without content: retrying cannot help. */
+const MAX_EMPTY_CUTOFFS = 3;
 
 /** How often a long model response is reported as progress. */
 const PROGRESS_INTERVAL_MS = 10000;
@@ -217,7 +237,7 @@ export function createResponseTracker(emit, now = Date.now) {
     handle(ev) {
       if (ev?.type === "message_start") {
         finish();
-        cur = { started: now(), thinking_chars: 0, text_chars: 0, tool_input_chars: 0, stop_reason: null, output_tokens: null };
+        cur = { started: now(), thinking_chars: 0, text_chars: 0, tool_input_chars: 0, stop_reason: null, output_tokens: null, context_tokens: contextSize(ev.message?.usage) };
         lastEmit = now();
         return;
       }
@@ -235,6 +255,7 @@ export function createResponseTracker(emit, now = Date.now) {
       } else if (ev?.type === "message_delta") {
         cur.stop_reason = d?.stop_reason ?? cur.stop_reason;
         cur.output_tokens = ev.usage?.output_tokens ?? cur.output_tokens;
+        cur.context_tokens = Math.max(cur.context_tokens, contextSize(ev.usage));
       } else if (ev?.type === "message_stop") {
         finish();
       }
@@ -328,7 +349,13 @@ export function run(spec) {
         return;
       }
       if (msg.type === "stream_event") {
-        if (!msg.parent_tool_use_id) tracker.handle(msg.event);
+        if (!msg.parent_tool_use_id) {
+          tracker.handle(msg.event);
+          if (msg.event?.type === "message_stop") {
+            tracker.finish();
+            if (outOfSpace(tracker.responses)) terminate("out_of_space");
+          }
+        }
         return;
       }
       if (msg.type === "system" && msg.subtype === "api_retry") {
@@ -486,6 +513,10 @@ export function describeFailure(outcome) {
   if (outcome.isolationError) return `isolation check failed, run aborted: ${outcome.isolationError}`;
   if (outcome.terminated === "timeout") return "timed out";
   if (outcome.terminated === "cancelled") return "cancelled";
+  if (outcome.terminated === "out_of_space") {
+    const n = outcome.responses?.at(-1)?.context_tokens;
+    return `the model had no room left to answer: its last ${MAX_EMPTY_CUTOFFS} responses were cut off at the token limit${n ? ` (the conversation is ${n} tokens long)` : ""}. Split the task into smaller ones. If this happens often, set runtime.autocompactTokens well below the real context size of the model.`;
+  }
   if (outcome.terminated === "max_turns" || outcome.subtype === "error_max_turns") return "stopped: maximum number of turns reached";
   if (outcome.apiErrorStatus === 403) return "gateway denied the request (HTTP 403). The API key may not be allowed to use this model; check /qwen:models, or re-enter the key with /qwen:setup --set-key.";
   if (outcome.apiErrorStatus === 401) return `gateway rejected the API key (HTTP ${outcome.apiErrorStatus}). Run /qwen:setup to store the correct key.`;

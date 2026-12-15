@@ -416,7 +416,7 @@ test("page", async () => { for (let i = 0; i < 50 && !fs.existsSync("port.txt");
     ] } });
     try {
       const e = new Env(gw, { QWEN_WEB_TEST_ALLOW_LOOPBACK: "1", HOME: tmp("qwen-e2e-userhome-") });
-      const r = await e.run(["research", "--out", "assets", "red bell only"], { cwd: repo.dir });
+      const r = await e.run(["download", "--out", "assets", "red bell only"], { cwd: repo.dir });
       assert.match(r.out, /✅ completed/, r.out);
       assert.match(r.out, /- red-bell\.png \(11 B, image\/png\) ← http/);
       assert.match(r.out, /The page shows two images/, "the answer itself is shown");
@@ -433,7 +433,7 @@ test("page", async () => { for (let i = 0; i < 50 && !fs.existsSync("port.txt");
 
       // Without the test switch, the same pages are off limits.
       const strict = new Env(gw, { HOME: tmp("qwen-e2e-userhome-") });
-      const s = await strict.json(["research", "red bell only"], { cwd: repo.dir });
+      const s = await strict.json(["download", "red bell only"], { cwd: repo.dir });
       assert.deepEqual(s.downloads.files, []);
       assert.match((await strict.run(["result", s.job_id], { cwd: repo.dir })).out, /— ✅ completed$/m);
       assert.match(s.downloads.failed[0].error, /not a public internet address/);
@@ -500,6 +500,31 @@ test("page", async () => { for (let i = 0; i < 50 && !fs.existsSync("port.txt");
       const ps = spawnSync("ps", ["-o", "lstart=", "-p", String(process.pid)], { encoding: "utf8" }).stdout.trim();
       fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), status: "queued", result: null, worker: null, created_at: new Date().toISOString(), ps }));
       assert.match((await e.run(["resume", "--job-id", t.job_id, "x"])).out, /cannot be used for this \(status: queued\)/);
+    } finally {
+      await gw.close();
+    }
+  });
+
+  test("a model without room to answer ends the job quickly and says why", async () => {
+    const gw = await startMockGateway({ apiKey: KEY, scenario: { stepsFor: () => Array.from({ length: 50 }, () => ({ text: "{", stop: "max_tokens", inputTokens: 262000 })) } });
+    try {
+      const r = await new Env(gw).json(["task", "x"]);
+      assert.equal(r.status, "failed", JSON.stringify(r));
+      assert.match(r.error, /no room left to answer.*262000 tokens/);
+      assert.ok(r.session.duration_ms < 30000);
+    } finally {
+      await gw.close();
+    }
+  });
+
+  test("a long conversation is compacted before it reaches the limit of common models", async () => {
+    const gw = await startMockGateway({ apiKey: KEY, scenario: { plainText: "COMPACTED", steps: [
+      { tool: "Glob", input: { pattern: "*.a" }, inputTokens: 1000 }, { tool: "Glob", input: { pattern: "*.b" }, inputTokens: 170000 }, { text: "SUMMARY: end" }, { text: "SUMMARY: end" },
+    ] } });
+    try {
+      const r = await new Env(gw).json(["task", "x"]);
+      assert.equal(r.status, "completed", JSON.stringify(r));
+      assert.ok(gw.requests.some((q) => /summary of the conversation|detailed summary/i.test(q.lastUserText ?? "")), "no compaction request was seen");
     } finally {
       await gw.close();
     }

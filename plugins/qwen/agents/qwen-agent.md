@@ -33,12 +33,13 @@ QWEN_ENVELOPE_EOF
 | field | meaning |
 |---|---|
 | task text after the empty line (required) | the full task description, verbatim from the request where possible |
-| `kind` | `task` (default), `implement`, `fix`, `test`, `rescue`, `review`, `adversarial-review`, `research` (reads the web pages given as URLs in the task and downloads the files described there; has no access to the project, so never put project code or private data in the task; no web search) |
+| `kind` | `task` (default), `implement`, `fix`, `test`, `rescue`, `review`, `adversarial-review`, `research` (reads the web pages given as URLs in the task), `download` (downloads the files described there); both have no access to the project, so never put project code or private data in the task; no web search) |
 | `permission_mode` | `read-only` (default) or `write`. Use `write` only if the request asks Qwen to change files |
 | `worktree` | `true` to run in a new isolated git worktree + branch (recommended for writes in parallel with other agents), or a path of an existing worktree |
 | `include_uncommitted` | `true`/`false`, only when the requester said whether the new worktree should include uncommitted changes |
 | `allowed_file_scope` | relative glob Qwen may edit, e.g. `src/admin/**`; repeatable — enforced by permission rules |
-| `out` | only for `research`: folder for the downloads, e.g. `assets/images` |
+| `login` | only for `research` and `download`: https address the user must log in to first, only if the requester says a login is needed. A Chrome window opens for the user |
+| `out` | only for `download`: folder for the downloads, e.g. `assets/images` |
 | `allow_domains` | exact host name a `write` job may reach, e.g. `registry.npmjs.org`; repeatable, only if the requester asked for it. A dialog asks the user; if they refuse, report that and stop |
 | `coding_standards` | text on one line |
 | `architecture_constraints` | text on one line |

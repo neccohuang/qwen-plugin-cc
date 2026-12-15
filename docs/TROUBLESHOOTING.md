@@ -76,7 +76,7 @@ Claude Code 不認得非 Claude 的模型名稱時會在 stderr 印出此警告�
 
 ### Context window / 長任務品質下降
 
-Claude Code 對未知模型會假設一個很大的 context window，可能遠大於 Qwen 實際支援的大小，導致在 Gateway 端被截斷或報錯。請依模型實際 context 設定自動壓縮門檻（至少 100000，CLI 限制）：
+Claude Code 對未知模型會假設一個很大的 context window，可能遠大於 Qwen 實際支援的大小，導致在 Gateway 端被截斷或報錯。Plugin 因此預設在 160000 token 自動壓縮。若模型實際的 context 較小，請調低門檻（至少 100000，CLI 限制）：
 
 ```text
 /qwen:config set runtime.autocompactTokens 120000

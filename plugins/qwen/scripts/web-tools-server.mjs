@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 // @ts-check
-// MCP server started by the isolated runtime for research jobs only.
-//   node web-tools-server.mjs <download-dir>
+// MCP server started by the isolated runtime for research and download jobs.
+//   node web-tools-server.mjs <job-folder> <tool,tool> [<login-window-folder>]
 import { createWebTools } from "../src/web/tools.mjs";
 import { serve } from "../src/web/mcp-server.mjs";
 
-const impl = createWebTools({
-  dir: process.argv[2],
+const [dir, tools, login] = process.argv.slice(2);
+const { close, ...impl } = createWebTools({
+  dir,
+  login: login || null,
   // Tests serve pages from loopback; a real job never sets this variable.
   allowed: process.env.QWEN_WEB_TEST_ALLOW_LOOPBACK === "1" ? () => true : undefined,
 });
-serve(impl).on("close", () => process.exit(0));
+const stop = () => close().finally(() => process.exit(0));
+serve(impl, { tools: tools.split(",") }).on("close", stop);
+for (const s of /** @type {const} */ (["SIGTERM", "SIGINT", "SIGHUP"])) process.on(s, stop);

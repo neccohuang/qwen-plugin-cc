@@ -29,7 +29,8 @@ QWEN_ARGS_${CLAUDE_SESSION_ID}
 
 | The user wants | `kind` | `permission_mode` |
 |---|---|---|
-| read, summarise or download from web pages (pictures, backgrounds, files) | `research` | omit |
+| read, summarise or answer questions about web pages | `research` | omit |
+| download pictures, backgrounds or files from web pages (a summary may be included) | `download` | omit |
 | build or add something, change or refactor code | `implement` | `write` |
 | fix a bug or an error | `fix` | `write` |
 | write or run tests | `test` | `write` |
@@ -40,10 +41,10 @@ QWEN_ARGS_${CLAUDE_SESSION_ID}
 
 The fields come first, one `key: value` per line. Then an **empty line**, then the task. Do not use JSON: Claude Code would stop the command.
 
-- The task: the user's own words, complete and unchanged, including URLs. You may add facts from this conversation that Qwen needs to understand it, because Qwen cannot see the conversation; mark them as context. For `research`, never add project code or private data.
+- The task: the user's own words, complete and unchanged, including URLs. You may add facts from this conversation that Qwen needs to understand it, because Qwen cannot see the conversation; mark them as context. For `research` and `download`, never add project code or private data.
 - Use `write` only when the user's words ask for a change. If that is unclear, use `read-only`.
-- `research` needs a URL. Without one, do not run anything: say that Qwen cannot search the web yet and offer to find suitable pages yourself.
-- More fields, only when the user asks for them: `out` (`research`: folder for downloads), `base` (`review`: compare with a branch), `allowed_file_scope` (glob Qwen may edit; repeat the line for more), `worktree` (`true`: keep the changes on a separate branch), `allow_domains` (exact host name, repeatable; only when the user asks for network access or for installing packages; the plugin asks the user in its own dialog), `model`, `effort`, `timeout_seconds`, `return_mode`.
+- `research` and `download` need a URL. Without one, do not run anything: say that Qwen cannot search the web yet and offer to find suitable pages yourself.
+- More fields, only when the user asks for them: `out` (`download`: folder for the files), `login` (`research`, `download`: the https address to open, when the user says the page needs a login; a separate Chrome window opens and the user logs in there. Say so before you run it. Never ask for a password), `base` (`review`: compare with a branch), `allowed_file_scope` (glob Qwen may edit; repeat the line for more), `worktree` (`true`: keep the changes on a separate branch), `allow_domains` (exact host name, repeatable; only when the user asks for network access or for installing packages; the plugin asks the user in its own dialog), `model`, `effort`, `timeout_seconds`, `return_mode`.
 - If the user asks for background work, add `--background` before `--envelope-stdin`.
 - To continue an earlier job ("繼續", "continue"), use `resume` in place of `task` on the command line and leave out `kind` and `permission_mode`. Add `--job-id <id>` if the user named one.
 
@@ -55,7 +56,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/qwen-companion.mjs" <command> --args-stdin <
 QWEN_ARGS_${CLAUDE_SESSION_ID}
 ```
 
-`status [job-id]`, `result [job-id] [--full]`, `cancel [job-id]`, `jobs`, `models`, `model <id>`, `doctor`, `help`, `config show`.
+`status [job-id]`, `result [job-id] [--full]`, `cancel [job-id]`, `jobs`, `models`, `model <id>`, `doctor`, `logout` (delete web logins), `help`, `config show`.
 
 - Setup, API keys, changing settings and `jobs --cleanup`: do not run them here. Tell the user to type `/qwen:setup`, `/qwen:config` or `/qwen:jobs`.
 
