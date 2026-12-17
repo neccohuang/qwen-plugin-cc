@@ -220,7 +220,7 @@
 | 類別 | 項目 |
 |---|---|
 | **實測**（真實 Gateway + `qwen4:35b-a3b`，macOS） | `/qwen:setup`、`/qwen:doctor` 全部探測、修 bug 並跑測試、`--scope` 寫入、唯讀 review、兩個 worktree 同時修改同一檔案、resume、取消（無殘留程序）、`local` 回傳模式、與 Codex Plugin 同時載入、`/qwen:research` 歸納網頁並下載圖片、下載整頁圖片與 CSS 背景、`/qwen` 自然語言分派（修 bug、審查、提問、讀網頁、查進度）、透過 `qwen:qwen-agent` 委派（各一次）。皆為小型測試專案 |
-| **Mock 測試**（真實 Claude Code 2.1.347 + 本機 Mock Gateway） | Runtime 隔離、檔案範圍與受保護路徑（含測試程式碼的越界寫入）、sandbox 網路封鎖、`--allow-domain` 在 sandbox 中安裝 npm 套件、Agent 的 Bash 看不到 Token、錯誤 Key / Gateway 斷線 / SSE 中斷（無 fallback）、max turns、併發佇列、slash command 參數展開、Plugin 安裝與移除（隔離的設定目錄） |
+| **Mock 測試**（真實 Claude Code 2.1.347 + 本機 Mock Gateway） | Runtime 隔離、檔案範圍與受保護路徑（含測試程式碼的越界寫入）、sandbox 網路封鎖、`--allow-domain` 在 sandbox 中安裝 npm 套件、Agent 的 Bash 看不到 Token、錯誤 Key / Gateway 斷線 / SSE 中斷（無 fallback）、max turns、任務逾時、併發佇列、同一目錄不允許兩個寫入任務、slash command 參數展開、Plugin 安裝與移除（隔離的設定目錄） |
 | **未驗證** | 在真實的會員網站登入後下載（目前以本機測試網站驗證）、在許可視窗按下「允許」後的完整流程、Linux（secret-tool、sandbox）、大型專案與長時間任務、實際重開機後的恢復、`--worktree-path` 的端到端流程、拆分給多個 Agent 的大型協作 |
 | **尚未實作** | OpenCode runtime provider、任務依賴關係、自動審查流程 |
 

@@ -572,6 +572,90 @@ test("page", async () => { for (let i = 0; i < 50 && !fs.existsSync("port.txt");
     }
   });
 
+  test("a job that exceeds --timeout is stopped with its processes, keeps its changes and commits nothing", async () => {
+    const repo = makeRepo();
+    // Records its own pid, so the test can tell whether the command outlived the job.
+    fs.writeFileSync(path.join(repo.dir, "test/math.test.js"), 'import { test } from "node:test";\nimport fs from "node:fs";\ntest("slow", () => { fs.writeFileSync("pid.txt", String(process.pid)); return new Promise((r) => setTimeout(r, 300000)); });\n');
+    repo.git("commit", "-qam", "slow test");
+    const gw = await startMockGateway({ apiKey: KEY, scenario: { steps: [
+      { tool: "Edit", input: { file_path: "src/math.js", old_string: "return a - b;", new_string: "return a + b;" } },
+      { tool: "Bash", input: { command: "npm test", description: "t" } },
+      { text: "SUMMARY: must not be reached" },
+    ] } });
+    try {
+      const e = new Env(gw);
+      await e.run(["config", "set", "worktree.root", tmp("qwen-e2e-wt-")]);
+      const { job_id: id } = await e.json(["fix", "--write", "--worktree", "--background", "--timeout", "30", "x"], { cwd: repo.dir });
+      await e.waitFor(id, ["running"], repo.dir);
+      const job = JSON.parse(fs.readFileSync(path.join(e.home, "jobs", id, "job.json"), "utf8"));
+      const pidFile = path.join(job.worktree, "pid.txt");
+      for (let i = 0; i < 125 && !fs.existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 200));
+      const testPid = Number(fs.readFileSync(pidFile, "utf8"));
+      assert.ok(testPid > 0 && alive(testPid), "the command was running before the timeout");
+      const group = spawnSync("pgrep", ["-g", String(job.worker.pid)], { encoding: "utf8" }).stdout.split("\n").filter(Boolean).map(Number);
+      assert.ok(group.length >= 2);
+
+      const s = await e.waitFor(id, ["timed_out", "completed", "failed", "cancelled"], repo.dir, 60000);
+      assert.equal(s.status, "timed_out", JSON.stringify(s));
+      const ran = Date.parse(s.finished_at) - Date.parse(s.started_at);
+      assert.ok(ran >= 30000 && ran < 50000, `stopped after ${ran} ms`);
+      await new Promise((r) => setTimeout(r, 1500));
+      for (const p of [testPid, ...group]) assert.equal(alive(p), false, `process ${p} survived the timeout`);
+
+      const r = await e.json(["result", id], { cwd: repo.dir });
+      assert.equal(r.status, "timed_out");
+      assert.match(r.error, /timed out/);
+      assert.deepEqual(r.files_changed.map((f) => f.path).sort(), ["pid.txt", "src/math.js"]);
+      assert.equal(r.tests.runs[0].interrupted, true);
+      assert.equal(r.git.commit, null);
+      assert.equal(repo.git("rev-parse", job.branch).stdout.trim(), job.base_commit, "nothing was committed");
+      assert.match(fs.readFileSync(path.join(job.worktree, "src/math.js"), "utf8"), /a \+ b/);
+    } finally {
+      await gw.close();
+    }
+  });
+
+  test("only one write job per checkout, even when started at the same time", async () => {
+    const repo = makeRepo();
+    const other = makeRepo();
+    const gw = await startMockGateway({ apiKey: KEY, scenario: { mode: "slow", delayMs: 120000 } });
+    const e = new Env(gw);
+    const started = [];
+    const write = async (cwd, ...flags) => {
+      const { out } = await e.run(["implement", "--write", "--background", ...flags, "--json", "x"], { cwd });
+      const id = /"job_id":\s*"([^"]+)"/.exec(out)?.[1];
+      if (id) started.push(id);
+      return { id, out };
+    };
+    try {
+      await e.run(["config", "set", "worktree.root", tmp("qwen-e2e-wt-")]);
+      const race = await Promise.all([1, 2, 3, 4].map(() => write(repo.dir)));
+      const won = race.filter((r) => r.id);
+      assert.equal(won.length, 1, JSON.stringify(race));
+      for (const r of race.filter((r) => !r.id)) assert.match(r.out, /is already writing in/);
+      assert.equal(fs.readdirSync(path.join(e.home, "jobs")).filter((d) => d.startsWith("job-")).length, 1, "refused jobs leave no record");
+
+      // Same checkout through a subdirectory.
+      const sub = await write(path.join(repo.dir, "src"));
+      assert.equal(sub.id, undefined);
+      assert.ok(sub.out.includes(`job ${won[0].id} is already writing in ${repo.dir}`), sub.out);
+
+      // Work that cannot collide is accepted.
+      assert.ok((await write(repo.dir, "--worktree")).id, "own worktree");
+      assert.ok((await write(other.dir)).id, "other repository");
+      const ro = await e.json(["task", "--background", "x"], { cwd: repo.dir });
+      assert.ok(ro.job_id, "read-only job");
+      started.push(ro.job_id);
+
+      // The checkout is free again once the job ended.
+      await e.run(["cancel", won[0].id], { cwd: repo.dir });
+      assert.ok((await write(repo.dir)).id, "after the first job ended");
+    } finally {
+      for (const id of started) await e.run(["cancel", id], { cwd: repo.dir });
+      await gw.close();
+    }
+  });
+
   test("worktree job isolates changes on its own branch and commits there", async () => {
     const repo = makeRepo();
     const wtRoot = tmp("qwen-e2e-wt-");

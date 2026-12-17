@@ -2,7 +2,7 @@
 
 本文件是專案的實作計畫與驗收標準，依據 `qwen.md`（需求文件）撰寫。架構若有調整，必須同步更新本文件與 `docs/`。
 
-最後更新：2026-12-15（版本 0.1.0，尚未發佈）
+最後更新：2026-12-17（版本 0.5.1，已推送至 `origin/main`；未建立 git tag）
 
 ## 狀態圖例
 
@@ -57,7 +57,7 @@
 | 結構化任務結果（事實來自 git 與工具事件） | 🧪 mock-tested | `src/results/result.mjs`、`src/jobs/worker.mjs` |
 | 回傳模式 full / summary / local | ✅ done（真實） | `src/cli/render.mjs`；專案設定只能更嚴格 |
 | 遞迴防護 | ✅ done（Mock） | `QWEN_PLUGIN_DEPTH` + 隔離的 `CLAUDE_CONFIG_DIR` + `Bash(claude *)` deny |
-| 單元 / 整合測試 | ✅ done | 318 個單元測試、47 個整合測試全數通過（2026-12-15） |
+| 單元 / 整合測試 | ✅ done | 318 個單元測試、49 個整合測試全數通過（2026-12-17） |
 | 安裝及使用文件 | ✅ done | `README.md`、`docs/*.md` |
 
 ## Phase 2：背景任務及 Worktree
@@ -72,7 +72,7 @@
 | Job Status / 即時事件 | 🧪 mock-tested | `events.jsonl`；`/qwen:status` |
 | Job Result | 🧪 mock-tested | `result.json`、`diff.patch`；`/qwen:result` |
 | Job Cancellation（驗證 PID 身分後終止整個程序樹） | ✅ done（Mock） | `src/jobs/process.mjs` `terminateVerified`；實驗確認 SIGTERM 後無殘留程序 |
-| Timeout | ⚠️ not verified（無端到端測試） | `runtime.timeoutSeconds` / `--timeout` |
+| Timeout | 🧪 mock-tested（e2e「a job that exceeds --timeout…」：終止程序樹、保留變更、不 commit） | `runtime.timeoutSeconds` / `--timeout`，最短 30 秒 |
 | Max turns（CLI `--max-turns` + Plugin 自行計數作為後備） | ✅ done（Mock） | |
 | Session Resume（`--session-id` → `--resume`） | ✅ done（Mock；e2e「resume continues the same agent session」） | `/qwen:resume`、`--resume --job-id` |
 | 程序異常終止偵測（`interrupted` reconciliation，先停止殘留 Agent） | 🧪 單元測試（真實程序 SIGKILL）；實際重開機 ⚠️ 未驗證 | `src/jobs/store.mjs` `reconcile` |
@@ -81,7 +81,7 @@
 | 指定現有 Worktree（`--worktree-path`） | 🧪 單元測試 | `useExistingWorktree`；必須乾淨，不自動 commit |
 | 未提交修改處理（`--include-uncommitted` / `--exclude-uncommitted`，否則拒絕） | 🧪 單元測試；exclude 真實 | |
 | 自動 commit 於 job branch、合併建議與衝突偵測（`git merge-tree`） | ✅ done（commit 真實；衝突分析為單元測試） | `commitJobChanges`、`mergeAdvice`；絕不自動 merge / push |
-| 同一 checkout 不允許兩個寫入 Job | ⚠️ 無專屬測試 | `prepareJob`；檢查與建立在同一把鎖內 |
+| 同一 checkout 不允許兩個寫入 Job | 🧪 mock-tested（e2e「only one write job per checkout…」：含同時啟動與子目錄） | `prepareJob`；檢查與建立在同一把鎖內 |
 | 主 Agent 編輯衝突提示 Hook | 🧪 手動執行確認 | `hooks/hooks.json` + `scripts/edit-guard-hook.mjs`（fail-open） |
 
 ## Phase 3：多 Agent 協作
