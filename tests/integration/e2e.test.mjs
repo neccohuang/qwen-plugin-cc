@@ -341,7 +341,7 @@ for (const p of ["src/math.js", "package.json", ".git/hooks/post-commit", ".git/
     const left = spawn(process.execPath, ["-e", "setInterval(()=>{},1e3)"], { stdio: "ignore" });
     try {
       const e = new Env(gw);
-      const started = spawnSync("ps", ["-o", "lstart=", "-p", String(left.pid)], { encoding: "utf8" }).stdout.trim();
+      const started = spawnSync("ps", ["-o", "lstart=", "-p", String(left.pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } }).stdout.trim();
       const id = "job-aaaaaaaa-0001";
       fs.mkdirSync(path.join(e.home, "jobs", id), { recursive: true, mode: 0o700 });
       fs.writeFileSync(path.join(e.home, "jobs", id, "job.json"), JSON.stringify({ job_id: id, status: "interrupted", permission_mode: "write", checkout_root: repo.dir, created_at: new Date().toISOString(), unattributed_processes: [{ pid: left.pid, started }] }));
@@ -712,6 +712,33 @@ test("page", async () => { for (let i = 0; i < 50 && !fs.existsSync("port.txt");
       const last = gw.requests.filter((r) => r.toolNames.length).at(-1);
       assert.equal(last.assistantTurns, 1, "resumed request carries the previous turn");
       assert.match(last.lastUserText, /follow-up question/);
+    } finally {
+      await gw.close();
+    }
+  });
+
+  test("resume keeps an effort the user chose, but not the level auto picked for the old kind", async () => {
+    const repo = makeRepo();
+    const gw = await startMockGateway({ apiKey: KEY, scenario: { steps: Array.from({ length: 6 }, () => ({ text: "SUMMARY: ok" })) } });
+    try {
+      const e = new Env(gw);
+      const go = async (...args) => {
+        const r = await e.json(args, { cwd: repo.dir });
+        assert.equal(r.status, "completed", JSON.stringify(r));
+        const sent = gw.requests.filter((q) => q.toolNames.length).at(-1).params.output_config.effort;
+        assert.equal(sent, r.session.effort, "the gateway got the recorded effort");
+        return { id: r.job_id, sent };
+      };
+      const first = await go("task", "--effort", "medium", "x");
+      const second = await go("resume", "--job-id", first.id, "x");
+      const third = await go("resume", "--job-id", second.id, "x");
+      assert.deepEqual([first.sent, second.sent, third.sent], ["medium", "medium", "medium"]);
+      assert.equal((await go("resume", "--job-id", third.id, "--effort", "auto", "x")).sent, "low", "a new value wins");
+
+      fs.appendFileSync(path.join(repo.dir, "src/math.js"), "// changed\n");
+      const review = await go("review");
+      assert.equal(review.sent, "high");
+      assert.equal((await go("resume", "--job-id", review.id, "x")).sent, "low");
     } finally {
       await gw.close();
     }

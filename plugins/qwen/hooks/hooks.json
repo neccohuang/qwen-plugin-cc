@@ -1,5 +1,6 @@
 {
-  "description": "Ask before the main agent edits a file that an active in-place Qwen write job may be modifying; delete web logins when the session ends.",
+  "description": "Ask before the main agent edits a file that an active in-place Qwen write job may be modifying; delete web logins when the session ends; show running jobs above the prompt.",
+  "modules": ["./progress.mjs"],
   "hooks": {
     "PreToolUse": [
       {

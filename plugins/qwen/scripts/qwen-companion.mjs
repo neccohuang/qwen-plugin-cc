@@ -49,7 +49,7 @@ Flags for task commands (must come BEFORE the description)
   --worktree-path <path>       use an existing worktree of this repo
   --allow-domain <host>        let this one write job reach a site (repeatable); a dialog asks the user first
   --login <url>                research/download: log in to this site yourself in a separate Chrome window first; kept until the session ends
-  --model <id>   --timeout <seconds>   --max-turns <n>   --effort auto|low|medium|high   --scope <glob> (repeatable)   --return-mode full|summary|local   --json
+  --model <id>   --timeout <seconds>   --max-turns <n>   --effort auto|low|medium|high|xhigh|max   --scope <glob> (repeatable)   --return-mode full|summary|local   --json
 `;
 
 const TEXT_COMMANDS = new Set(["task", "implement", "fix", "rescue", "test", "review", "adversarial-review", "research", "download", "resume"]);

@@ -140,6 +140,10 @@ export async function prepareJob(req, { ask = askForDomains, confirm = confirmLo
   const cred = getApiKey(config);
   if (!cred.key) throw new UserError(`no gateway API key (${cred.source}: ${cred.error}). Run /qwen:setup.`);
 
+  // Only an effort the user chose carries over. The level "auto" resolved to
+  // belongs to the old kind: a review's "high" must not reach the job that fixes it.
+  const requestedEffort = (req.answer ? null : req.effort) ?? prev?.effort_requested ?? null;
+
   // ---- model --------------------------------------------------------------
   const model = req.model ?? prev?.model ?? config.models.default;
   if (!model) throw new UserError("no model selected. Run /qwen:model <id> or pass --model.");
@@ -294,7 +298,8 @@ export async function prepareJob(req, { ask = askForDomains, confirm = confirmLo
     runtime: provider.name,
     timeout_seconds: req.timeoutSeconds ?? config.runtime.timeoutSeconds,
     max_turns: req.maxTurns ?? config.runtime.maxTurns,
-    effort: effortFor(req.kind, req.effort ?? config.runtime.effort),
+    effort: effortFor(req.kind, req.effort ?? requestedEffort ?? config.runtime.effort),
+    effort_requested: requestedEffort,
     // A research answer is the result itself; a one-line summary would lose it.
     return_mode: req.returnMode ?? prev?.return_mode ?? (web && config.results.returnMode === "summary" ? "full" : config.results.returnMode),
     warnings,

@@ -46,6 +46,21 @@ Keep each job small: 1-3 files with explicit steps. When asked for many files at
 
 A `failed` job can still have changed files: check `files_changed` before retrying.
 
+### Model and effort
+
+A model or effort the user named always wins, also over the advice here. Otherwise you may choose:
+
+- `effort`: leave it out for most jobs; the default `auto` uses `low`, and `high` for reviews. For a hard read-only job (root cause of a bug, architecture analysis) you may set `medium` or `high`. Do not raise it for write jobs: with more reasoning Qwen tends to draft files in its head and write nothing. Use `xhigh` and `max` only when the user asks for them: they are slow and occupy the user's gateway.
+- `model`: leave it out to use the user's default. Choose another only when the list gives a clear reason, for example a coding model for code. Take the exact id from the list, never from memory:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/qwen-companion.mjs" models --json
+```
+
+`resume` keeps the model and effort of the earlier job. When you raised the effort for a read-only job and continue it with `--write`, add `--effort auto`.
+
+If you chose a model or effort yourself, tell the user which one in a few words. Do not change the saved defaults (`model <id>`, `config set`) unless the user asks.
+
 ## 2. Avoid conflicting edits
 
 - When Qwen writes while you (or Codex, or another Qwen job) also write, use `"worktree": true` so each job has its own branch and checkout.

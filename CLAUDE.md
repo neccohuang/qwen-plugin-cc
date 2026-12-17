@@ -27,8 +27,10 @@ plugins/qwen/
   skills/<command>/SKILL.md         slash commands → /qwen:<command>
   skills/qwen-delegation/SKILL.md   內部 skill（user-invocable: false）
   agents/qwen-agent.md              subagent qwen:qwen-agent（只有 Bash 工具）
-  hooks/hooks.json                  PreToolUse edit guard、SessionEnd 清除網頁登入
-  scripts/                          只放進入點（qwen-companion.mjs、edit-guard-hook.mjs）
+  hooks/hooks.json                  PreToolUse edit guard、SessionEnd 清除網頁登入、載入 progress.mjs
+  hooks/progress.mjs                動態進度列（Claude Code hook 環境，無 Node API）
+  types/index.d.ts                  進度列的 state 型別（只供 validate 與編輯器）
+  scripts/                          只放進入點（qwen-companion.mjs、edit-guard-hook.mjs、session-end-hook.mjs、progress.mjs）
   src/<domain>/*.mjs                模組：cli, commands, config, credentials, gateway, git,
                                     jobs, permissions, prompts, results, runtime, security,
                                     utils, worktree

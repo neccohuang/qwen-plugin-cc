@@ -2,6 +2,21 @@
 
 格式參考 [Keep a Changelog](https://keepachangelog.com/)，版本遵循 [Semantic Versioning](https://semver.org/)。
 
+## [Unreleased]
+
+### 新增
+
+- Qwen 任務執行時，輸入框上方顯示動態進度：目前步驟（例如 `editing math.js`）與經過時間，背景任務也適用。不顯示模型內容或指令。需要支援 hooks module 的 Claude Code（已在 2.1.351 驗證）。
+
+### 變更
+
+- 主 Agent 委派任務時可自行選擇思考深度（困難的唯讀任務）與模型（限 Gateway 清單內）；使用者指定的值優先。先前只有使用者要求時才會帶入。
+
+### 修正
+
+- `/qwen:resume` 會沿用前一個任務以 `--effort` 指定的思考深度；先前會回到預設值。未指定時仍依設定與任務類型決定。
+- `/qwen:help` 補上 `--effort` 的 `xhigh` 與 `max`；各任務指令的參數提示補上 `--effort`。
+
 ## [0.5.1] - 2026-12-15
 
 **安全更新，建議 0.4.0 與 0.5.0 的使用者盡快升級。**

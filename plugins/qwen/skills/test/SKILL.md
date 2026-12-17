@@ -1,7 +1,7 @@
 ---
 name: test
 description: Have the Qwen agent write and/or run tests (use --write to add test files)
-argument-hint: '[--write] [--worktree] [--background] [--model <id>] <what to test>'
+argument-hint: '[--write] [--worktree] [--background] [--model <id>] [--effort <level>] <what to test>'
 disable-model-invocation: true
 allowed-tools: Bash(node:*)
 ---

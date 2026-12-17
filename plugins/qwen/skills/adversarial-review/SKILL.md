@@ -1,7 +1,7 @@
 ---
 name: adversarial-review
 description: Read-only adversarial Qwen review that challenges design, security and failure modes
-argument-hint: '[--base <ref>] [--background] [--model <id>] [focus]'
+argument-hint: '[--base <ref>] [--background] [--model <id>] [--effort <level>] [focus]'
 disable-model-invocation: true
 allowed-tools: Bash(node:*)
 ---

@@ -52,6 +52,7 @@ Claude Code 主 Session（Opus / Sonnet，使用者原本的登入與設定，�
 | Subagent | `plugins/qwen/agents/qwen-agent.md` | `qwen:qwen-agent`；工具只有 Bash；把委派 envelope（`key: value` 欄位、空行、任務內容；也接受 JSON）轉交 `qwen-companion.mjs task --envelope-stdin` |
 | Hook | `plugins/qwen/hooks/hooks.json`、`scripts/edit-guard-hook.mjs` | PreToolUse（`Edit\|Write\|MultiEdit\|NotebookEdit`）衝突提示 |
 | Hook | `plugins/qwen/hooks/hooks.json`、`scripts/session-end-hook.mjs` | SessionEnd：關閉登入視窗並刪除該 session 的網頁登入 |
+| 動態進度列 | `plugins/qwen/hooks/progress.mjs`（`hooks.json` 的 `modules`）、`scripts/progress.mjs`、`src/jobs/progress.mjs`、`types/index.d.ts` | 在 `AbovePrompt` 顯示本 session 執行中的 Job。Session 開始時檢查一次，之後只在 Bash 執行 `qwen-companion.mjs` 時啟動讀取程序；沒有執行中的 Job 滿 15 秒即結束。只讀 Job 檔案、不連網、不改變工具呼叫；失敗時只是不顯示 |
 | 網頁工具 | `scripts/web-tools-server.mjs`、`src/web/{tools,fetch,net-guard,html,download,deliver}.mjs` | `research`、`download` 專用的私有 MCP server：`fetch_page`、`download`、`process_file` |
 | Chrome | `src/web/chrome.mjs` | 以 `--remote-debugging-pipe` 控制的拋棄式 Chrome：讀取 JavaScript 頁面、離線執行 `process_file` |
 | 對外連線 | `src/web/egress-proxy.mjs` | Chrome 唯一的對外通道，只連到檢查過的公開位址；離線模式拒絕所有連線 |
@@ -115,7 +116,7 @@ Claude Code 主 Session（Opus / Sonnet，使用者原本的登入與設定，�
 - 取消：`terminateVerified` 先擷取所有子孫程序，再對 worker 的 process group 與每個子孫送 SIGTERM，8 秒後對仍存活的程序送 SIGKILL；每次送訊號前都重新驗證身分。Worker 收到 SIGTERM 時中止 Runtime（SIGTERM → 5 秒後 SIGKILL）。
 - Max turns：`--max-turns` 傳給 CLI，另外 Plugin 以不重複的 `message.id` 計算主 Agent 的回合數（一次回應會拆成多則 `assistant` 訊息），超過 `maxTurns + 2` 時強制終止。
 
-Job record（`job.json`）欄位：`job_id`、`kind`、`project_id`、`project_root`、`parent_session_id`、`agent_session_id`、`resume_of`、`resume_session`、`help_round`、`model`、`task`（截斷至 4000 字元）、`working_directory`、`checkout_root`、`worktree`、`worktree_owned`、`branch`、`base_commit`、`included_uncommitted`、`permission_mode`、`scope`、`runtime`、`timeout_seconds`、`max_turns`、`return_mode`、`warnings`、`status`、`created_at`、`started_at`、`finished_at`、`updated_at`、`exit_code`、`error`、`worker`、`result`（摘要）。
+Job record（`job.json`）欄位：`job_id`、`kind`、`project_id`、`project_root`、`parent_session_id`、`agent_session_id`、`resume_of`、`resume_session`、`help_round`、`model`、`task`（截斷至 4000 字元）、`working_directory`、`checkout_root`、`worktree`、`worktree_owned`、`branch`、`base_commit`、`included_uncommitted`、`permission_mode`、`scope`、`runtime`、`timeout_seconds`、`max_turns`、`effort`（實際使用）、`effort_requested`（使用者指定，供 resume 沿用；未指定為 `null`）、`return_mode`、`warnings`、`status`、`created_at`、`started_at`、`finished_at`、`updated_at`、`exit_code`、`error`、`worker`、`result`（摘要）。
 
 ## 5. 儲存配置
 
@@ -237,6 +238,7 @@ Qwen 輸出一律包在 `<qwen-output>` 內並標示為不可信資料。主 Age
 ## 12. 委派機制
 
 - 主 Agent 透過內部 skill `qwen-delegation` 得知何時應使用 Qwen，並以 subagent `qwen:qwen-agent` 委派。
+- 主 Agent 可依 skill 的指引選擇 `effort`（困難的唯讀任務用 `medium` / `high`）與 `model`（只取自 `models --json`）；使用者指定的值優先。這是 Prompt 層的指引，Plugin 只驗證 `effort` 的列舉值與模型 ID 格式，不在清單內的模型只產生警告。`qwen:qwen-agent` 只轉交指定的模型，不自行挑選。
 - Subagent 只有 Bash 工具，將 envelope 以 stdin 傳給 `qwen-companion.mjs task --envelope-stdin`。目前讀取的 envelope 欄位：
 
 | 欄位 | 型別 | 對應 |

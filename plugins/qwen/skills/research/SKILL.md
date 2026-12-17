@@ -1,7 +1,7 @@
 ---
 name: research
 description: Have the Qwen agent read web pages and summarise or answer questions about them
-argument-hint: '[--login <url>] [--background] [--model <id>] <what you want to know, with URLs>'
+argument-hint: '[--login <url>] [--background] [--model <id>] [--effort <level>] <what you want to know, with URLs>'
 disable-model-invocation: true
 allowed-tools: Bash(node:*)
 ---

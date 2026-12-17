@@ -57,7 +57,7 @@
 | 結構化任務結果（事實來自 git 與工具事件） | 🧪 mock-tested | `src/results/result.mjs`、`src/jobs/worker.mjs` |
 | 回傳模式 full / summary / local | ✅ done（真實） | `src/cli/render.mjs`；專案設定只能更嚴格 |
 | 遞迴防護 | ✅ done（Mock） | `QWEN_PLUGIN_DEPTH` + 隔離的 `CLAUDE_CONFIG_DIR` + `Bash(claude *)` deny |
-| 單元 / 整合測試 | ✅ done | 318 個單元測試、49 個整合測試全數通過（2026-12-17） |
+| 單元 / 整合測試 | ✅ done | 321 個單元測試、51 個整合測試全數通過（2026-12-17） |
 | 安裝及使用文件 | ✅ done | `README.md`、`docs/*.md` |
 
 ## Phase 2：背景任務及 Worktree
@@ -74,7 +74,7 @@
 | Job Cancellation（驗證 PID 身分後終止整個程序樹） | ✅ done（Mock） | `src/jobs/process.mjs` `terminateVerified`；實驗確認 SIGTERM 後無殘留程序 |
 | Timeout | 🧪 mock-tested（e2e「a job that exceeds --timeout…」：終止程序樹、保留變更、不 commit） | `runtime.timeoutSeconds` / `--timeout`，最短 30 秒 |
 | Max turns（CLI `--max-turns` + Plugin 自行計數作為後備） | ✅ done（Mock） | |
-| Session Resume（`--session-id` → `--resume`） | ✅ done（Mock；e2e「resume continues the same agent session」） | `/qwen:resume`、`--resume --job-id` |
+| Session Resume（`--session-id` → `--resume`） | ✅ done（Mock；e2e「resume continues the same agent session」、「resume keeps an effort the user chose…」） | `/qwen:resume`、`--resume --job-id` |
 | 程序異常終止偵測（`interrupted` reconciliation，先停止殘留 Agent） | 🧪 單元測試（真實程序 SIGKILL）；實際重開機 ⚠️ 未驗證 | `src/jobs/store.mjs` `reconcile` |
 | 歷史結果查詢與清理（保留最近 200 筆已結束 Job） | 🧪 單元測試 | `pruneHistory`；`--cleanup` 拒絕髒的或含 ignored 檔案的 worktree |
 | Git Worktree 自動建立（獨立 branch） | 🧪 mock-tested | `src/worktree/worktree.mjs` `createJobWorktree` |
@@ -82,6 +82,7 @@
 | 未提交修改處理（`--include-uncommitted` / `--exclude-uncommitted`，否則拒絕） | 🧪 單元測試；exclude 真實 | |
 | 自動 commit 於 job branch、合併建議與衝突偵測（`git merge-tree`） | ✅ done（commit 真實；衝突分析為單元測試） | `commitJobChanges`、`mergeAdvice`；絕不自動 merge / push |
 | 同一 checkout 不允許兩個寫入 Job | 🧪 mock-tested（e2e「only one write job per checkout…」：含同時啟動與子目錄） | `prepareJob`；檢查與建立在同一把鎖內 |
+| 動態進度列 | 🧪 mock-tested（`claude plugin test`；另以假 Job 在真實終端機 2.1.351 確認顯示、更新與消失）；真實 Qwen 任務、桌面版與舊版 Claude Code ⚠️ 未驗證 | `hooks/progress.mjs`、`src/jobs/progress.mjs` |
 | 主 Agent 編輯衝突提示 Hook | 🧪 手動執行確認 | `hooks/hooks.json` + `scripts/edit-guard-hook.mjs`（fail-open） |
 
 ## Phase 3：多 Agent 協作
@@ -89,6 +90,7 @@
 | 項目 | 狀態 | 說明 |
 |---|---|---|
 | Claude 主動委派（subagent `qwen:qwen-agent` + 內部 skill `qwen-delegation`） | ✅ 單次實測（下載任務）；多 Agent 協作未驗證 | subagent 只有 Bash 工具，將 envelope（純文字欄位）交給 `qwen-companion.mjs task --envelope-stdin` |
+| 主 Agent 自行選擇 `effort` / `model` | ⚠️ not verified（僅為 skill 指引，未以真實對話測試） | `skills/qwen-delegation`、`skills/qwen`、`agents/qwen-agent.md` |
 | 委派 envelope（scope、acceptance、test requirements、coding standards、architecture） | ⚠️ not verified | `src/commands/tasks.mjs`；已知缺口見下方 |
 | 多模型路由（每個 Job 指定 `--model`） | ⚠️ not verified | 只支援單一 Gateway 下的多模型 ID |
 | Codex 與 Qwen 協作 | ⏳ todo | 目前僅依靠主 Agent 自行協調；無自動化流程 |

@@ -1,7 +1,7 @@
 ---
 name: rescue
 description: Hand a hard problem (failing tests, confusing bug, stuck investigation) to the Qwen agent for deep analysis and optional fixing
-argument-hint: '[--write] [--worktree] [--background] [--model <id>] <problem>'
+argument-hint: '[--write] [--worktree] [--background] [--model <id>] [--effort <level>] <problem>'
 disable-model-invocation: true
 allowed-tools: Bash(node:*)
 ---

@@ -45,8 +45,8 @@ QWEN_ENVELOPE_EOF
 | `architecture_constraints` | text on one line |
 | `acceptance_criteria` | text; repeatable |
 | `test_requirements` | text; repeatable |
-| `model` | gateway model id, only if requested |
-| `effort` | `auto` (default), `low`, `medium`, `high`, `xhigh`, `max`, only if requested |
+| `model` | gateway model id, only if the request names one; never guess |
+| `effort` | `auto` (default), `low`, `medium`, `high`, `xhigh`, `max`. Use the value in the request. If it names none, omit the field, except for a hard `read-only` analysis: there you may set `medium` or `high`. Never choose `xhigh` or `max` yourself |
 | `return_mode` | `full`, `summary` or `local`, only if requested |
 
 The plugin assigns the Task ID (job id), records project root / working directory, and enforces the permission mode and scope itself.

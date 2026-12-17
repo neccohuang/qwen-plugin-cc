@@ -1,7 +1,7 @@
 ---
 name: review
 description: Read-only Qwen code review of uncommitted changes or a branch (--base <ref>)
-argument-hint: '[--base <ref>] [--background] [--model <id>] [focus]'
+argument-hint: '[--base <ref>] [--background] [--model <id>] [--effort <level>] [focus]'
 disable-model-invocation: true
 allowed-tools: Bash(node:*)
 ---

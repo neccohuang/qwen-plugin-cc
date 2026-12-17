@@ -89,7 +89,7 @@
 | `--model <id>` | 本次使用的模型 |
 | `--timeout <秒>` | 30–86400 |
 | `--max-turns <n>` | 1–500（預設 150；一次模型回應算一回合） |
-| `--effort auto\|low\|medium\|high\|xhigh\|max` | 思考深度。預設 `auto`：審查用 `high`，其他任務用 `low` |
+| `--effort auto\|low\|medium\|high\|xhigh\|max` | 思考深度。預設 `auto`：審查用 `high`，其他任務用 `low`。`/qwen:resume` 沿用上次指定的值，可重新指定 |
 | `--scope <glob>` | 允許修改的檔案範圍（可重複；由權限規則與 sandbox 強制，超出範圍的新檔案會使 Job 失敗） |
 | `--allow-domain <主機名稱>` | 讓這一個寫入任務連到指定網站（可重複，最多 5 個）。Plugin 會先跳出視窗請您同意 |
 | `--out <資料夾>` | 只用於 `download`：下載位置 |
@@ -140,6 +140,8 @@
 
 **自架模型**：`runtime.maxConcurrentJobs` 建議維持 `1`。多個長時間的生成同時執行，可能讓模型伺服器中途斷線。
 
+**執行進度**：Qwen 工作時，輸入框上方會出現動態列，例如 `Qwen fix · editing math.js  1m23s`，最多列出 3 個任務，結束後自動消失。只顯示步驟種類與檔名；`local` 回傳模式連檔名也不顯示。需要支援 hooks module 的 Claude Code（已在 2.1.351 的終端機驗證；更舊的版本未驗證）。
+
 ## 自動委派
 
 除了手動指令，Plugin 提供 subagent **`qwen:qwen-agent`** 與內部 skill `qwen-delegation`，讓主 Claude Agent 能自行決定把工作交給 Qwen。例如你對 Opus 說：
@@ -147,6 +149,8 @@
 > 你負責設計整個系統架構，Codex 負責核心商業邏輯，Qwen 負責管理後台、CRUD API 及單元測試。
 
 主 Agent 可以拆分任務，透過 `qwen:qwen-agent` 送出包含任務描述、允許的檔案範圍、程式風格、架構限制、驗收條件、測試要求、權限模式、是否使用 worktree 的委派內容；之後查詢進度、取得結果、審查 diff，並以 `/qwen:resume` 要求修正。**合併永遠由你或主 Agent 在你的同意下手動進行**——Plugin 從不 merge、不 push。
+
+主 Agent 也可以依任務選擇思考深度與模型：困難的唯讀分析可調高到 `medium` 或 `high`，寫入任務維持預設，`xhigh` 與 `max` 只在你要求時使用；模型只從 Gateway 的清單中挑選。你有指定時一律以你的為準。這些是給主 Agent 的指引，不是強制限制。
 
 `qwen:qwen-agent` 只有 Bash 工具，只負責把委派內容轉交給 Plugin，本身不修改程式碼。為避免衝突：同一工作目錄同時只能有一個 in-place 寫入 Job；平行寫入請使用 worktree；主 Agent 要編輯正被 Qwen 修改的目錄時，hook 會先詢問你。子 Agent 無法再次呼叫 Qwen（遞迴防護）。
 

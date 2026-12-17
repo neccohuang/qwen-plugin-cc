@@ -1,7 +1,7 @@
 ---
 name: task
 description: Delegate a development task to the Qwen agent running on your own gateway (read-only unless --write)
-argument-hint: '[--write|--read-only] [--background|--wait] [--worktree] [--model <id>] [--timeout <s>] [--scope <glob>] <task>'
+argument-hint: '[--write|--read-only] [--background|--wait] [--worktree] [--model <id>] [--effort <level>] [--timeout <s>] [--scope <glob>] <task>'
 disable-model-invocation: true
 allowed-tools: Bash(node:*)
 ---

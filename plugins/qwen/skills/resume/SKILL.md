@@ -1,7 +1,7 @@
 ---
 name: resume
 description: Continue a previous Qwen job's agent session with a follow-up instruction
-argument-hint: '[--job-id <id>] [--write] [--background] <follow-up instruction>'
+argument-hint: '[--job-id <id>] [--write] [--background] [--effort <level>] <follow-up instruction>'
 disable-model-invocation: true
 allowed-tools: Bash(node:*)
 ---

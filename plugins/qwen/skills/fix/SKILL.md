@@ -1,7 +1,7 @@
 ---
 name: fix
 description: Have the Qwen agent find and fix a specific bug (use --write to allow edits)
-argument-hint: '--write [--worktree] [--background] [--model <id>] <bug description>'
+argument-hint: '--write [--worktree] [--background] [--model <id>] [--effort <level>] <bug description>'
 disable-model-invocation: true
 allowed-tools: Bash(node:*)
 ---

@@ -39,7 +39,7 @@
 | `runtime.claudePath` | string | `""` | 空字串 = 從 `PATH` 的絕對路徑項目尋找 `claude`；否則必須是絕對路徑 | 否 |
 | `runtime.timeoutSeconds` | integer | `1800` | 30–86400 | **是** |
 | `runtime.maxTurns` | integer | `150` | 1–500；一次模型回應算一回合 | **是** |
-| `runtime.effort` | enum | `"auto"` | `auto`、`low`、`medium`、`high`、`xhigh`、`max`；以 `--effort` 傳給 Claude Code。`auto` = 審查 `high`、其他 `low`。是否生效取決於 Gateway 與模型 | **是** |
+| `runtime.effort` | enum | `"auto"` | `auto`、`low`、`medium`、`high`、`xhigh`、`max`；以 `--effort` 傳給 Claude Code。`auto` = 審查 `high`、其他 `low`。`/qwen:resume` 沿用前一個 Job 以 `--effort` 指定的值，優先於此設定。是否生效取決於 Gateway 與模型 | **是** |
 | `runtime.maxConcurrentJobs` | integer | `1` | 1–16 | 否 |
 | `runtime.autocompactTokens` | integer | `0` | `0`（使用 160000）或 100000–10000000；以 `--autocompact` 傳給 Claude Code（CLI 要求至少 100k），1–99999 會被拒絕。應低於模型的實際上限 | 否 |
 | `runtime.sandbox` | boolean | `true` | 啟用 Claude Code sandbox（Linux 需要 bubblewrap + socat） | 否 |

@@ -1,7 +1,7 @@
 ---
 name: implement
 description: Have the Qwen agent implement a feature (use --write to allow edits; --worktree for an isolated branch)
-argument-hint: '--write [--worktree] [--background] [--scope <glob>] [--model <id>] <feature description>'
+argument-hint: '--write [--worktree] [--background] [--scope <glob>] [--model <id>] [--effort <level>] <feature description>'
 disable-model-invocation: true
 allowed-tools: Bash(node:*)
 ---

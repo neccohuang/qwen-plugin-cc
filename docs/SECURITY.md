@@ -23,6 +23,7 @@
 | 使用者輸入中的 shell 元字元 | `/qwen:task $(rm -rf ~)` | `$ARGUMENTS` 以 quoted heredoc 經 stdin 傳入，分隔符含 session ID（固定分隔符可被貼上的文字提前結束），`splitArgs` 不做任何展開 |
 | 認證外洩 | Key 出現在 log、ps、Prompt；Agent 的 Bash 讀取環境變數 | Keychain/stdin、`redact()`、`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`、sandbox `denyRead` 狀態目錄 |
 | 意外使用官方 API | 子程序繼承使用者的 Anthropic 登入或 `ANTHROPIC_API_KEY` | allow-list env、隔離 `CLAUDE_CONFIG_DIR`、init 事件模型檢查 |
+| 進度列洩漏內容或被偽造 | 模型選的檔名含控制字元 | 只顯示步驟種類與檔名（移除控制字元、截斷）；不顯示指令、模型文字或工具輸出；`local` 模式只顯示狀態 |
 | 遞迴委派 / 資源耗盡 | 子 Agent 再呼叫 `/qwen:task` | `QWEN_PLUGIN_DEPTH`、子程序不載入 Plugin、併發上限、timeout、max turns |
 | PID 回收導致誤殺 | 取消時 PID 已屬於其他程式 | 啟動時間 + 命令標記驗證 |
 | 中間人攻擊 | 偽造 Gateway 憑證 | 強制 HTTPS、拒絕 `NODE_TLS_REJECT_UNAUTHORIZED=0`、不跟隨 redirect |

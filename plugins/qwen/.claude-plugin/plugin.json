@@ -5,6 +5,7 @@
   "author": {
     "name": "qwen-plugin-cc contributors"
   },
+  "types": "./types/index.d.ts",
   "license": "Apache-2.0",
   "keywords": ["qwen", "gateway", "delegation", "code-review", "worktree", "local-llm"]
 }
